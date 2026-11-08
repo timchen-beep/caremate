@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# 作用：CareMate 云端唯一服务：规则展开、实例物化、状态迁移、升级链调度、统计、备份、页面路由（零第三方依赖）
 """CareMate 云端 v0.5 —— 按《Opening Report 4.2》对齐的实现。
 
 对齐的六条（文档 4.2.3–4.2.6）：
@@ -36,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.1.6"
+VERSION = "1.1.7"
 TICK = 30  # 调度器扫描间隔（秒），文档 4.2.3
 
 BASE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
