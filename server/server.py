@@ -39,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.12.15"
+VERSION = "1.12.16"
 TICK = 30  # 调度器扫描间隔（秒），文档 4.2.3
 
 BASE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
@@ -2200,7 +2200,9 @@ class Handler(BaseHTTPRequestHandler):
 
                              % CONFIG["pair_per_min"],
                     "retry_after": 60})
-            code = str(body.get("pairing_code") or body.get("code") or "").strip()
+            # 三种写法都认：pairing_code（看板表单）、pair_code（手机族 /v1/pair 的字段名）、code
+            code = str(body.get("pairing_code") or body.get("pair_code")
+                       or body.get("code") or "").strip()
             with connect() as conn:
                 elder = conn.execute("SELECT * FROM users WHERE bind_code=? AND role='elder'",
                                      (code,)).fetchone()
