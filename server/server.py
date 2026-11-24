@@ -39,7 +39,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.23.41"
+VERSION = "1.23.42"
 TICK = 30  # 调度器扫描间隔（秒），文档 4.2.3
 
 BASE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
