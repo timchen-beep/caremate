@@ -39,7 +39,14 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.0.0"
+VERSION = "1.0.2"          # 2026-11-29 暂停端到端
+PATCHES = [
+    "2026-11-25 record-at-accepts-iso",
+    "2026-11-25 plan-delete-uses-paired-elder",
+    "2026-11-25 server-allow-reuse-address",
+    "2026-11-25 outbox-cap-2000",
+    "2026-11-29 plan-pause-end-to-end",
+]
 TICK = 30  # 调度器扫描间隔（秒），文档 4.2.3
 
 BASE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
@@ -648,13 +655,45 @@ def plan_times(plan):
 
 
 # 函数 slots_on：某天某计划应产生的全部提醒时刻（含餐前偏移、间隔/每周/一次性规则）
+# 函数 paused_dt：plans.paused_until → 本地时区 datetime
+# 支持 'YYYY-MM-DD HH:MM'（精确到分钟）和 'YYYY-MM-DD'（老数据，按当天 23:59 算）
+def paused_dt(raw):
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.strptime(raw[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        try:
+            dt = datetime.strptime(raw[:10], "%Y-%m-%d").replace(hour=23, minute=59)
+        except ValueError:
+            return None
+    return dt.replace(tzinfo=tzinfo())
+
+
 def slots_on(plan, day):
+    # 分钟级暂停：只保留严格晚于 paused_until 的槽位（更早的当天槽位不再生成）
+    slots = _slots_on_raw(plan, day)
+    paused = paused_dt(plan["paused_until"])
+    if not paused:
+        return slots
+    keep = []
+    for hm in slots:
+        try:
+            hh, mm = str(hm).split(":")[:2]
+            slot = datetime(day.year, day.month, day.day, int(hh), int(mm), tzinfo=tzinfo())
+        except (TypeError, ValueError):
+            keep.append(hm)
+            continue
+        if slot > paused:
+            keep.append(hm)
+    return keep
+
+
+def _slots_on_raw(plan, day):
     rule = rule_of(plan)
     kind = rule.get("kind", "daily")
     times = plan_times(plan)
-    paused = plan["paused_until"] or ""
-    if paused and day.isoformat() <= paused[:10]:
-        return []
     if kind == "weekly":
         return times if day.isoweekday() in normalize_weekdays(plan["weekdays"]) else []
     if kind == "interval":
@@ -1071,10 +1110,29 @@ def raise_alarm(user_id, kind, level, occurrence, message):
 
 # ================================================================ 调度器（文档 4.2.3）
 # 函数 scheduler_tick：每 30 秒扫一次到期实例——到点置 notified，迟到 THRESHOLD_1 置 escalated（通知家属），迟到 THRESHOLD_2 再发一条 level 3 告警，迟到 THRESHOLD_3 置 missed；只有它能在无人操作时改状态
+OUTBOX_KEEP = 2000
+
+
+def _prune_outbox(conn):
+    """outbox 只有接了 MQTT 订阅者才有人消费。没接的时候它只涨不清——实测两周
+    516 行、316 行永远发不出去，/api/v1/outbox 也跟着越回越大。这里只保留最近
+    OUTBOX_KEEP 行给终端回放，更早的按时间删掉。"""
+    total = conn.execute("SELECT COUNT(*) c FROM outbox").fetchone()["c"]
+    if total > OUTBOX_KEEP:
+        conn.execute(
+            "DELETE FROM outbox WHERE id NOT IN "
+            "(SELECT id FROM outbox ORDER BY id DESC LIMIT ?)", (OUTBOX_KEEP,))
+        return total - OUTBOX_KEEP
+    return 0
+
+
 def scheduler_tick(now=None):
     now = now or utc_now()
     stats = {"scanned": 0, "notified": 0, "escalated": 0, "missed": 0}
     with connect() as conn:
+        pruned = _prune_outbox(conn)
+        if pruned:
+            stats["outbox_pruned"] = pruned
         users = [r["id"] for r in conn.execute("SELECT id FROM users WHERE role='elder'").fetchall()]
         local_today = now.astimezone(tzinfo()).date()
         for uid in users:
@@ -1085,12 +1143,18 @@ def scheduler_tick(now=None):
             except Exception as exc:  # noqa: BLE001
                 print("[scheduler] 老人 %s 物化实例出错，跳过：%s" % (uid, exc))
         # 暂停/停用的计划不该再提醒：已物化的 pending 实例也要跟着停
+        # 暂停判断放到 Python 里做：paused_until 可能是日期也可能精确到分钟，
+        # 用 substr(...,1,10) 比会把"暂停到今天下午 3 点"误判成"暂停整天"。
         rows = conn.execute(
-            "SELECT o.* FROM occurrences o JOIN plans p ON p.id=o.plan_id"
-            " WHERE o.state IN ('pending','notified','escalated','snoozed') AND p.active=1"
-            " AND (p.paused_until='' OR substr(p.paused_until,1,10) < ?)",
-            (local_today.isoformat(),)).fetchall()
+            "SELECT o.*, p.paused_until AS plan_paused FROM occurrences o"
+            " JOIN plans p ON p.id=o.plan_id"
+            " WHERE o.state IN ('pending','notified','escalated','snoozed') AND p.active=1").fetchall()
+    local_now = now.astimezone(tzinfo())
     for row in rows:
+        paused = paused_dt(row["plan_paused"] if "plan_paused" in row.keys() else "")
+        if paused and paused >= local_now:
+            stats["paused_skipped"] = stats.get("paused_skipped", 0) + 1
+            continue
         stats["scanned"] += 1
         try:
             late = minutes_since(row["due_at"], now)
@@ -1492,12 +1556,35 @@ def _bump_plan_sync(conn, pid):
         print("[sync] 计划增量序号没写上（不影响主流程）：%s" % exc)
 
 
+# 函数 normalize_pause：端上各种暂停写法 → 本地 "YYYY-MM-DD HH:MM"；空串=取消暂停
+def normalize_pause(raw):
+    raw = (raw or "").strip()
+    if not raw:
+        return ""
+    dt = parse_iso(raw) if "T" in raw else None
+    if dt is None:
+        dt = paused_dt(raw)
+    if dt is None:
+        raise ValueError("paused_until 要写成 ISO 8601 或 YYYY-MM-DD HH:MM")
+    return dt.astimezone(tzinfo()).strftime("%Y-%m-%d %H:%M")
+
+
 def save_plan(user_id, body, plan_id=None):
+    if "paused_until" in body:
+        body = dict(body, paused_until=normalize_pause(body.get("paused_until")))
     if plan_id and set(body.keys()) <= {"active", "user_id", "paused_until"}:
         with _lock, connect() as conn:
             if "paused_until" in body:
+                until = body.get("paused_until") or ""
                 conn.execute("UPDATE plans SET paused_until=?,updated_at=? WHERE id=? AND user_id=?",
-                             (body.get("paused_until") or "", iso(utc_now()), plan_id, user_id))
+                             (until, iso(utc_now()), plan_id, user_id))
+                # 暂停期内的 pending 实例直接撤掉：否则恢复后它们一起"迟到"，
+                # 会在一分钟内连发一串升级，等于没暂停。
+                if until:
+                    conn.execute(
+                        "DELETE FROM occurrences WHERE plan_id=? AND user_id=?"
+                        " AND state='pending' AND due_at <= ?",
+                        (plan_id, user_id, iso((paused_dt(until) or utc_now()).astimezone(timezone.utc))))
             conn.execute("UPDATE plans SET active=?,updated_at=? WHERE id=? AND user_id=?",
                          (1 if body.get("active", 1) else 0, iso(utc_now()), plan_id, user_id))
             if not body.get("active", 1):
@@ -1599,23 +1686,34 @@ def save_plan(user_id, body, plan_id=None):
     with _lock, connect() as conn:
         if plan_id:
             conn.execute(
-                "UPDATE plans SET title=?,kind=?,times=?,weekdays=?,rule=?,dose=?,note=?,active=?,updated_at=?"
-                " WHERE id=? AND user_id=?",
+                "UPDATE plans SET title=?,kind=?,times=?,weekdays=?,rule=?,dose=?,note=?,active=?,"
+                "paused_until=COALESCE(?,paused_until),updated_at=? WHERE id=? AND user_id=?",
                 (body.get("title", ""), body.get("kind", "medication"), ",".join(times),
                  ",".join(str(x) for x in weekdays), json.dumps(rule, ensure_ascii=False),
                  body.get("dose", ""), body.get("note", ""), 1 if body.get("active", 1) else 0,
+                 (body.get("paused_until") if "paused_until" in body else None),
                  iso(utc_now()), plan_id, user_id))
+            # 暂停期内已经物化的 pending 实例要撤掉：否则恢复那一刻它们全都"迟到"，
+            # 一秒钟内连发一串升级+漏服，等于没暂停。
+            pu = body.get("paused_until")
+            if pu:
+                until = paused_dt(pu)
+                if until:
+                    conn.execute(
+                        "DELETE FROM occurrences WHERE plan_id=? AND user_id=?"
+                        " AND state='pending' AND due_at <= ?",
+                        (plan_id, user_id, iso(until.astimezone(timezone.utc))))
             _bump_plan_sync(conn, plan_id)
             return {"id": plan_id}
         # 加随机后缀：连建多条计划时 Windows 时钟只有毫秒精度，纯时间戳会撞主键
         pid = "p-" + datetime.now().strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:6]
         conn.execute(
-            "INSERT INTO plans (id,user_id,title,kind,times,weekdays,rule,dose,note,active,created_at,updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO plans (id,user_id,title,kind,times,weekdays,rule,dose,note,active,"
+            "paused_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (pid, user_id, body.get("title", ""), body.get("kind", "medication"), ",".join(times),
              ",".join(str(x) for x in weekdays), json.dumps(rule, ensure_ascii=False),
              body.get("dose", ""), body.get("note", ""), 1 if body.get("active", 1) else 0,
-             iso(utc_now()), iso(utc_now())))
+             body.get("paused_until") or "", iso(utc_now()), iso(utc_now())))
         _bump_plan_sync(conn, pid)
     return {"id": pid}
 
@@ -1929,6 +2027,7 @@ class Handler(BaseHTTPRequestHandler):
                                "snooze_max": CONFIG["snooze_max"]},
                 "cloud": {"mqtt": bool(CONFIG["mqtt_url"]), "jwt": bool(CONFIG["jwt_secret"]),
                           "webhook": CONFIG["webhook_url"] or ""},
+                "patches": PATCHES,
             })
 
         user = self.me()
@@ -2540,7 +2639,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(422, {"error": str(e)})
         if len(parts) == 4 and parts[:3] == ["api", "v1", "plans"]:
             q = parse_qs(urlparse(self.path).query)
-            target = (q.get("user_id") or [user["id"]])[0]
+            # 家属的会话令牌没有 user_id 这个身份，只有 paired_elder。
+            # 以前默认退回 user["id"]（家属自己），删计划必然 403。
+            target = (q.get("user_id") or [user.get("paired_elder") or user["id"]])[0]
             if not self._need_edit(user, target):
                 return self.json(403, {"error": "没有编辑权限"})
             with _lock, connect() as conn:
@@ -2557,7 +2658,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    allow_reuse_address = False
+    # 重启时旧连接会短暂停在 FIN-WAIT/TIME-WAIT；allow_reuse_address=False 会让
+    # 新进程 bind 失败、systemd 反复重启。SO_REUSEADDR 不会让两个进程同时监听。
+    allow_reuse_address = True
     daemon_threads = True
 
 
