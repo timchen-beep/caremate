@@ -139,6 +139,8 @@ class Mqtt:
         self.sock = None
         self.sent = 0
         self.received = 0
+        self._pid = 0            # SUBSCRIBE 的 packet id，每订阅一次 +1（复用同一个 id broker 会当成重传）
+        self._pending = []       # 订阅等 SUBACK 期间抢先到达的 PUBLISH
 
     # 函数 connect：建立 TCP 连接并校验 CONNACK 返回码
     def connect(self):
@@ -152,19 +154,27 @@ class Mqtt:
         return True
 
     # 函数 subscribe：订阅一个 topic filter，等 SUBACK
+    # 注意：真实 broker 可能在 SUBACK 之前就先推一条 PUBLISH（订阅多个 topic 时尤其常见），
+    # 所以这里把期间的 PUBLISH 收进 self._pending，交给 poll() 一起返回，而不是当协议错误。
     def subscribe(self, topic=PRESENCE_TOPIC):
         if self.dry_run:
             print("  [dry-run] 订阅 %s（不上报）" % topic)
             return True
         if not self.sock:
             self.connect()
-        self.sock.sendall(pkt_subscribe(topic))
-        head, body = read_packet(self.sock, timeout=5)
-        if head >> 4 != 9:
-            raise ConnectionError("SUBACK 异常：%r" % (bytes([head]) + body))
-        if len(body) >= 3 and body[2] == 0x80:
-            raise ConnectionError("broker 拒绝订阅 %s" % topic)
-        return True
+        self._pid += 1
+        self.sock.sendall(pkt_subscribe(topic, self._pid))
+        for _ in range(10):
+            head, body = read_packet(self.sock, timeout=5)
+            if head >> 4 == 9:                                  # SUBACK
+                if len(body) >= 3 and body[2] == 0x80:
+                    raise ConnectionError("broker 拒绝订阅 %s" % topic)
+                return True
+            if head >> 4 == 3:                                  # 抢先到的 PUBLISH
+                self._pending.append(parse_publish(head, body))
+                self.received += 1
+                continue
+        raise ConnectionError("订阅 %s 后没等到 SUBACK" % topic)
 
     # 函数 publish：发送一条 PUBLISH；失败时重连一次再发
     def publish(self, topic, payload):
@@ -190,6 +200,8 @@ class Mqtt:
         out = []
         if self.dry_run or not self.sock:
             return out
+        while self._pending and len(out) < limit:          # 订阅期间抢收到的先吐出去
+            out.append(self._pending.pop(0))
         deadline = time.time() + timeout
         while len(out) < limit:
             left = deadline - time.time()
@@ -253,7 +265,10 @@ def drain(base=API, token=TOKEN):
 
 # 函数 forward_presence：把一条 presence 报文转成 POST /api/v1/sensor/presence
 def forward_presence(topic, raw, base=API, token=TOKEN, elder="", verbose=True):
-    """ESP32 发的是 {"elder_id","present","source","ts"}；这里只取 present 与来源。
+    """两种报文都认，因为硬件组（第二阶段计划 §3.4）和现在是两个写法：
+
+    我们自己的 ESP32 固件：{"elder_id","present","source","ts"}
+    计划 §3.4 约定的板端：{"presence":1,"moving":0,"dist_cm":180,"still_s":3600,"up_ms":123456}
 
     返回 True 表示服务端已收下（201），False 表示报文坏了/请求失败（下一条继续，不阻塞）。
     """
@@ -263,9 +278,24 @@ def forward_presence(topic, raw, base=API, token=TOKEN, elder="", verbose=True):
         print("[bridge] presence 报文不是 JSON，已忽略：%r" % (raw or b"")[:60])
         return False
     who = data.get("elder_id") or elder
-    body = {"present": bool(data.get("present", True)),
-            "source": "mqtt:%s" % (data.get("source") or "sensor")}
+    # 计划里 presence 是 0/1，moving/still_s 是辅助信息；我们只关心"有没有人"这一个布尔。
+    if "present" in data:
+        present = bool(data.get("present"))
+    elif "presence" in data:
+        present = bool(int(data.get("presence") or 0))
+    else:
+        present = True
+    source = data.get("source") or "sensor"
+    body = {"present": present, "source": "mqtt:%s" % source}
+    # 计划里还有距离/静止时长：服务端 ingest_presence 只收 present+source，
+    # 这里带在查询串里只是为了日志/排错能从服务端侧看到原始数值，不参与判定。
+    extra = []
+    for key in ("dist_cm", "still_s"):
+        if data.get(key) not in (None, ""):
+            extra.append("%s=%s" % (key, data.get(key)))
     path = "/api/v1/sensor/presence" + ("?user=" + urllib.parse.quote(who) if who else "")
+    if extra:
+        path += ("&" if "?" in path else "?") + "&".join(extra)
     try:
         res = api_post(path, body, base, token)
     except (urllib.error.URLError, OSError) as exc:
@@ -278,10 +308,13 @@ def forward_presence(topic, raw, base=API, token=TOKEN, elder="", verbose=True):
 
 
 # 函数 handle_inbox：收一轮 broker 推来的消息，presence 的转成 HTTP
+PRESENCE_TOPIC_ALIASES = ("home/presence",)   # 第二阶段计划 §3.4 的命名，硬件组按这个发
+
 def handle_inbox(mqtt, base=API, token=TOKEN, elder="", timeout=1.0, presence_topic=PRESENCE_TOPIC):
+    topics = (presence_topic,) + PRESENCE_TOPIC_ALIASES
     handled = 0
     for topic, payload in mqtt.poll(timeout=timeout):
-        if topic == presence_topic or topic.startswith(presence_topic + "/"):
+        if any(topic == t or topic.startswith(t + "/") for t in topics):
             if topic.endswith("/seen"):        # 服务端回显，跳过（防回环）
                 continue
             forward_presence(topic, payload, base, token, elder)
@@ -346,14 +379,17 @@ def main():
             mqtt.connect()
             print("[bridge] 已连上 broker %s:%d" % (args.host, args.port))
             if want_presence:
-                mqtt.subscribe(args.presence_topic)
-                print("[bridge] 已订阅 %s（雷达/红外 → 服务端）" % args.presence_topic)
+                for t in (args.presence_topic,) + PRESENCE_TOPIC_ALIASES:
+                    mqtt.subscribe(t)
+                print("[bridge] 已订阅 %s（雷达/红外 → 服务端）"
+                      % "、".join((args.presence_topic,) + PRESENCE_TOPIC_ALIASES))
         except (OSError, ConnectionError) as exc:
             print("[bridge] 连不上 broker：%s" % exc)
             print("        树莓派上先装： sudo apt install mosquitto mosquitto-clients")
             return 2
     if args.dry_run and want_presence:
-        mqtt.subscribe(args.presence_topic)
+        for t in (args.presence_topic,) + PRESENCE_TOPIC_ALIASES:
+            mqtt.subscribe(t)
     print("[bridge] 服务 %s ｜ 下行 outbox → publish ｜ 上行 %s → HTTP"
           % (args.api, args.presence_topic if want_presence else "（已关闭）"))
     try:
