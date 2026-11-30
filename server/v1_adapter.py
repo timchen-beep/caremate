@@ -161,7 +161,15 @@ def ms_of(value):
 def iso_of_ms(ms):
     if not ms:
         return ""
-    return S.iso(datetime.fromtimestamp(int(ms) / 1000.0, tz=timezone.utc))
+    # 契约 §6 说 at 是 ISO 8601；老客户端发 epoch 毫秒。两种都收——
+    # 以前只认 int()，手机按契约发 "2026-11-25T20:00:00+08:00" 会 500，
+    # 一整条记录都写不进去。
+    if isinstance(ms, str) and "T" in ms:
+        return ms
+    try:
+        return S.iso(datetime.fromtimestamp(int(ms) / 1000.0, tz=timezone.utc))
+    except (TypeError, ValueError, OSError):
+        return ""
 
 
 # ================================================================ 视图：本服务行 → 端上形状
@@ -193,6 +201,8 @@ def plan_payload(conn, row):
         "window_min": int(S.CONFIG["th3"]),
         "escalate_after_min": int(S.CONFIG["th1"]),
         "version": int(ver["version"]) if ver else 1,
+        # 暂停：端上要能看到"云端认为我暂停到什么时候"，否则两边各说各话
+        "paused_until": row.get("paused_until", "") or "",
         "deleted": not bool(row.get("active", 1)),
         "updated_seq": row_seq(conn, "plan", row["id"]),
     }
@@ -650,6 +660,18 @@ def _plan_write(handler, body, elder, plan_int, method):
         "weekdays": rule.get("weekdays") or [],
         "rule": rule,
     }
+    # 暂停：pause_minutes（从现在起 N 分钟）或 paused_until（ISO 8601 / YYYY-MM-DD HH:MM），
+    # 空串表示恢复。以前云端不知道手机暂停了，家属照收通知、统计全记漏服。
+    if body.get("pause_minutes") is not None:
+        try:
+            mins = int(body.get("pause_minutes") or 0)
+        except (TypeError, ValueError):
+            mins = 0
+        merged["paused_until"] = (
+            (S.utc_now().astimezone(S.tzinfo()) + timedelta(minutes=mins))
+            .strftime("%Y-%m-%d %H:%M") if mins > 0 else "")
+    elif "paused_until" in body:
+        merged["paused_until"] = body.get("paused_until") or ""
     if method == "PATCH" and local:
         with S.connect() as conn:
             cur = conn.execute("SELECT * FROM plans WHERE id=?", (local,)).fetchone()
@@ -731,6 +753,11 @@ def _record_write(handler, body, elder, record_int, method):
             for key in ("value", "unit", "note", "occurred_at"):
                 if body.get(key) is not None:
                     patch[key] = body[key]
+            # 更正时间也走同一口径：ISO 进来存成 "YYYY-MM-DD HH:MM"，别把 ISO 原样塞进库
+            if patch.get("occurred_at"):
+                dt = S.parse_iso(str(patch["occurred_at"]))
+                if dt:
+                    patch["occurred_at"] = dt.astimezone(S.tzinfo()).strftime("%Y-%m-%d %H:%M")
             fixed = S.correct_record(local, patch, elder)
             local = (fixed or {}).get("id") or local
         except ValueError as exc:
