@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（163 个）
+# 函数索引（165 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -117,12 +117,14 @@
 | `server/server.py` | `main` | 命令行入口：参数解析、启动 HTTP 服务与调度线程 |
 | `server/server.py` | `meal_slots` | 就餐相关提醒（餐前 30 分钟等）的时刻计算 |
 | `server/server.py` | `minutes_since` | 距某个 UTC 时刻过了多少分钟（判断升级/超时） |
+| `server/server.py` | `normalize_pause` | 端上各种暂停写法 → 本地 "YYYY-MM-DD HH:MM"；空串=取消暂停 |
 | `server/server.py` | `normalize_weekdays` | 星期写法归一：Mon/mon/1 → 1..7 列表 |
 | `server/server.py` | `notify` | 外部通知通道（Webhook），未配置时如实报 409 |
 | `server/server.py` | `occ_row` | 按实例 id 取一行，不存在返回 None |
 | `server/server.py` | `occurrences` | 按区间查实例（老人端/家属端共用） |
 | `server/server.py` | `pair_rate_limited` | 配对接口限速（按 IP，每分钟若干次） |
 | `server/server.py` | `parse_iso` | 宽松解析客户端传来的 ISO 时间串，失败返回 None |
+| `server/server.py` | `paused_dt` | plans.paused_until → 本地时区 datetime |
 | `server/server.py` | `pct` | 百分比计算，除零返回 0 |
 | `server/server.py` | `plan_times` | 取计划的提醒时刻列表（已归一成 HH:MM） |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
