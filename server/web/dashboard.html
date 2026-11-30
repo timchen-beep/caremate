@@ -123,6 +123,7 @@
     <button class="tab on" data-tab="today">今日</button>
     <button class="tab" data-tab="plans">提醒计划</button>
     <button class="tab" data-tab="records">记录</button>
+    <button class="tab" data-tab="companion">陪伴</button>
     <button class="tab" data-tab="stats">统计</button>
     <button class="tab" data-tab="alarms">告警</button>
     <button class="tab" data-tab="cloud">云端</button>
@@ -220,6 +221,29 @@
       <table>
         <thead><tr><th>时间</th><th>类型</th><th>数值</th><th>备注</th><th>记录人</th><th>版本</th><th>操作</th></tr></thead>
         <tbody id="recRows"><tr><td colspan="7">加载中…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 陪伴（第二阶段计划 §3.5：手机端把陪伴记录全量传上来，家属在这里看原文） -->
+  <div id="v-companion" class="hide">
+    <div class="panel">
+      <h2>陪伴摘要 <span class="sub" id="compMeta"></span></h2>
+      <div class="inline" style="margin-bottom:10px">
+        <label>设备 <select id="compDev"></select></label>
+        <button class="btn line" id="compReload" type="button">重新读取</button>
+      </div>
+      <div class="msg" id="compMsg"></div>
+      <div class="hint" id="compSummary" style="font-size:15px;line-height:1.7"></div>
+      <div class="kv" id="compProfile" style="margin-top:10px"></div>
+      <div class="hint">这里只显示手机端最近一次上传的内容（按设备全量覆盖）。上传周期在老人端「我的」里调；
+        断网期间的数据会在联网后补传，不会覆盖成空。</div>
+    </div>
+    <div class="panel">
+      <h2>对话原文 <span class="sub" id="compCount"></span></h2>
+      <table>
+        <thead><tr><th style="width:120px">时间</th><th style="width:80px">说话人</th><th>内容</th></tr></thead>
+        <tbody id="compRows"><tr><td colspan="3">加载中…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -378,12 +402,17 @@ async function api(path, opt = {}) {
 // 函数 switchTab：切换左侧五个分区
 function switchTab(name) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
-  ["today", "plans", "records", "stats", "alarms", "cloud"].forEach((k) =>
+  ["today", "plans", "records", "companion", "stats", "alarms", "cloud"].forEach((k) =>
     $("v-" + k).classList.toggle("hide", k !== name));
+  if (name === "companion") renderCompanion();   // 陪伴快照按需加载：没点进来不发请求
   try { history.replaceState(null, "", "#" + name); } catch (e) { }
 }
 
 document.querySelectorAll(".tab").forEach((t) => t.onclick = () => switchTab(t.dataset.tab));
+
+// 陪伴分区：换设备 / 点重新读取都重新拉一次快照
+$("compDev").onchange = () => { compDevice = $("compDev").value; renderCompanion(); };
+$("compReload").onclick = () => renderCompanion();
 
 
 /* ---------------- 渲染 ---------------- */
@@ -502,6 +531,57 @@ function drawChart() {
   ).join("");
 }
 
+// 函数 fmtTs：把秒/毫秒时间戳显示成「2026-11-30 21:05」
+function fmtTs(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return "—";
+  const d = new Date(n > 1e12 ? n : n * 1000);
+  const p = (x) => String(x).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+    " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+// 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）——摘要在上面，对话原文在下面。
+// 手机端按设备全量覆盖上传，所以这里只展示「最近一次」，不做时间轴。
+let compDevice = "";
+async function renderCompanion() {
+  if (!tok()) return;
+  try {
+    const list = await api("/v1/companion/snapshot?user_id=" + encodeURIComponent(ELDER));
+    const items = list.items || [];
+    const sel = $("compDev");
+    const keep = sel.value || compDevice;
+    sel.innerHTML = items.map((it) =>
+      '<option value="' + esc(it.device_id) + '">' + esc(it.device_id) + "</option>").join("");
+    if (!items.length) {
+      $("compMeta").textContent = "";
+      $("compCount").textContent = "";
+      $("compProfile").innerHTML = "";
+      $("compSummary").textContent = "这台手机还没上传过陪伴记录：老人端「我的」里点一次「上传陪伴记录」就会出现在这里。";
+      $("compRows").innerHTML = '<tr><td colspan="3">还没有对话</td></tr>';
+      return;
+    }
+    if (keep && items.some((it) => it.device_id === keep)) sel.value = keep;
+    const dev = sel.value || items[0].device_id;
+    compDevice = dev;
+    const one = await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev));
+    $("compMeta").textContent = "最后上传 " + (one.stored_at || "—") + " · " + (one.bytes || 0) + " 字节";
+    $("compSummary").textContent = one.summary || "（这次没有摘要）";
+    const prof = one.profile || {};
+    $("compProfile").innerHTML = Object.keys(prof).map((k) =>
+      '<div class="k">' + esc(k) + '</div><div>' + esc(prof[k]) + "</div>").join("");
+    const ds = one.dialogs || [];
+    $("compCount").textContent = ds.length ? "共 " + ds.length + " 句" : "";
+    $("compRows").innerHTML = ds.length ? ds.map((d) =>
+      "<tr><td>" + esc(fmtTs(d.ts)) + "</td><td>" + (d.role === "elder" ? "老人" : "伴伴") +
+      "</td><td>" + esc(d.text) + "</td></tr>").join("")
+      : '<tr><td colspan="3">这次没有对话</td></tr>';
+    msg($("compMsg"), "", "");
+  } catch (e) {
+    msg($("compMsg"), "读取失败：" + e.message, "bad");
+  }
+}
+
 // 函数 renderStats：渲染统计：完成率、连续天数、口径说明
 function renderStats(s) {
   const rate = s.completion == null ? "—" : Math.round(s.completion * 100) + "%";
@@ -546,9 +626,11 @@ async function renderCloud() {
 // 为什么要有：清空令牌或令牌失效后，旧数据继续留在页面上就等于冒充最新数据
 function clearAll() {
   state = { overview: null };
-  ["todayRows", "planRows", "recRows", "alarmRows", "alertRows"].forEach((id) => { $(id).innerHTML = ""; });
+  ["todayRows", "planRows", "recRows", "alarmRows", "alertRows", "compRows", "compProfile"].forEach((id) => { $(id).innerHTML = ""; });
   ["kTotal", "kDone", "kMiss", "kRate", "kStreak", "kAlarm"].forEach((id) => { $(id).textContent = "—"; });
-  ["todaySub", "planCount", "recCount", "alarmCount", "alertSub", "statsSub"].forEach((id) => { $(id).textContent = ""; });
+  ["todaySub", "planCount", "recCount", "alarmCount", "alertSub", "statsSub",
+   "compMeta", "compCount", "compSummary"].forEach((id) => { $(id).textContent = ""; });
+  $("compDev").innerHTML = "";
   $("caliber").innerHTML = "";
   $("chart").innerHTML = "";
   $("role").textContent = "未填令牌";
@@ -581,6 +663,8 @@ async function refresh() {
     renderAlarms(ov.alarms || []);
     renderAlerts();
     renderStats(ov.stats);
+    const activeTab = document.querySelector(".tab.on");
+    if (activeTab && activeTab.dataset.tab === "companion") renderCompanion();
     const me = await api("/api/v1/me");
     if (mine !== refreshSeq) return;
     $("role").textContent = { elder: "老人", family: "家属", community: "社区" }[me.role] || me.role;
