@@ -1,0 +1,29 @@
+# 作用：CareMate 后端容器编排（本地/答辩机兜底，对应第二阶段计划 W4）。
+# 用法见同目录 DOCKER.md：docker compose up -d --build
+services:
+  caremate:
+    build:
+      context: ..          # 构建上下文是 server/：Dockerfile 在 server/Dockerfile
+      dockerfile: Dockerfile
+    image: caremate/server:1.0.2
+    container_name: caremate
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      CAREMATE_DB: /data/caremate.db
+      CAREMATE_TZ: Asia/Shanghai
+      # 令牌从本目录的 .env 里读（compose 会自动读 compose 文件旁边的 .env 做变量替换，
+      # 文件不存在也不会报错）。想手写就把 server/.env 复制成 deploy/.env。
+      CAREMATE_ELDER_TOKEN: ${CAREMATE_ELDER_TOKEN:-}
+      CAREMATE_FAMILY_TOKEN: ${CAREMATE_FAMILY_TOKEN:-}
+      CAREMATE_COMMUNITY_TOKEN: ${CAREMATE_COMMUNITY_TOKEN:-}
+      CAREMATE_PAIR_CODE: ${CAREMATE_PAIR_CODE:-}
+    volumes:
+      - ./data:/data        # 数据库 + 备份都落在这里，删容器不丢
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
