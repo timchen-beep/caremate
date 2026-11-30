@@ -223,13 +223,24 @@ def main():
     st, inc2 = call("/v1/plans?since=%d" % seq1)
     seq2 = int(inc2.get("next_seq") or 0)
     hit2 = [p for p in (inc2.get("plans") or []) if p.get("title") == "增量测试-%s-改过" % stamp]
-    ok_patch = st == 200 and bool(hit2) and hit2[0].get("version") == 2 and hit2[0].get("dose") == "2 片"
-    check("看板改计划 → 端上增量收到新内容 + version=2", ok_patch,
-          "status=%s 命中 %d 条 version=%s" % (st, len(hit2), hit2[0].get("version") if hit2 else "-"))
+    # 同一条用例里顺带测「暂停」：看板只送 pause_minutes，云端要算成 paused_until 并同步给端上。
+    # 合并协作分支（fix/sync-1125）之前这里静默失效过：手机族认 pause_minutes、看板族没人认。
+    st_pause, _ = call("/api/v1/plans/%s" % plan_id, FAM, {"user_id": "u-elder", "pause_minutes": 45},
+                       method="PATCH")
+    st, inc_p = call("/v1/plans?since=%d" % seq2)
+    seq3 = int(inc_p.get("next_seq") or 0)
+    hitp = [p for p in (inc_p.get("plans") or []) if p.get("title") == "增量测试-%s-改过" % stamp]
+    ok_patch = (st == 200 and bool(hit2) and hit2[0].get("version") == 2 and hit2[0].get("dose") == "2 片"
+                and st_pause == 200 and bool(hitp) and bool(hitp[0].get("paused_until"))
+                and hitp[0].get("version") == 3)
+    check("看板改计划 → 端上增量收到新内容 + version=2（暂停 pause_minutes 也同步）", ok_patch,
+          "status=%s 命中 %d 条 version=%s 暂停=%s" % (
+              st, len(hit2), hit2[0].get("version") if hit2 else "-",
+              hitp[0].get("paused_until") if hitp else "-"))
 
     # ⑪ C-1 看板删计划要留 tombstone：软删 + bump，端上增量必须收到 deleted:true
     st_del_plan, gone = call("/api/v1/plans/%s?user_id=u-elder" % plan_id, FAM, None, method="DELETE")
-    st, inc3 = call("/v1/plans?since=%d" % seq2)
+    st, inc3 = call("/v1/plans?since=%d" % seq3)
     hit3 = [p for p in (inc3.get("plans") or []) if p.get("title", "").startswith("增量测试-%s" % stamp)]
     ok_del = st_del_plan == 200 and any(p.get("deleted") is True for p in hit3)
     check("看板删计划 → 端上增量收到 deleted:true", ok_del,
