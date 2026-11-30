@@ -404,6 +404,18 @@ CREATE TABLE IF NOT EXISTS records (
 );
 -- 注：同一老人同一 client_id 的唯一索引不写在这里——老库的 records 表还没有 client_id 列，
 -- executescript 会在建索引那行直接报 no such column。索引统一放在 migrate() 里建（每次启动都跑）。
+CREATE TABLE IF NOT EXISTS companion_snapshots (
+    device_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    snapshot_at INTEGER NOT NULL DEFAULT 0,
+    profile TEXT NOT NULL DEFAULT ('{}'),
+    summary TEXT NOT NULL DEFAULT '',
+    dialogs TEXT NOT NULL DEFAULT ('[]'),
+    stored_at TEXT NOT NULL,
+    content_hash TEXT NOT NULL DEFAULT '',
+    bytes INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_companion_user ON companion_snapshots (user_id);
 CREATE TABLE IF NOT EXISTS alarms (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
     level INTEGER NOT NULL DEFAULT 1, occurrence TEXT NOT NULL DEFAULT '',
@@ -2485,6 +2497,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, self._plan_view(target, parts[3]))
             except (KeyError, ValueError) as e:
                 return self.json(422, {"error": "参数不合法：%s" % e})
+        # 颐伴手机端的 /v1/* 也走 PUT：陪伴记录上云（PUT /v1/companion/snapshot）
+        if urlparse(self.path).path.startswith("/v1/"):
+            try:
+                body = self.body_json()
+            except ValueError:
+                return self.json(400, {"error": "请求体不是合法 JSON"})
+            if v1_adapter.handle_body(self, urlparse(self.path).path, body, "PUT"):
+                return
         return self.json(404, {"error": "no route"})
 
     # 函数 _patch：PATCH 的具体处理（改记录、暂停计划等）
