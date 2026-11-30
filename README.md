@@ -154,7 +154,8 @@ python3 server.py --port 8000
 > 手抄嫌麻烦可以要短令牌：`python tools/rotate_tokens.py --easy --length 8`（去掉 0O1Il 的 8 位），或者直接用一次性交接链接 `/dashboard?token=…`、`/app?token=…&base=…`、`/kiosk?token=…`——
 > 页面会先存进浏览器再把令牌从地址栏抹掉，不用打字。
 > 演示数据脏了（看板一屏红条、想重来一遍）：
-> `python3 server.py --reset-data --yes` 清空计划/实例/事件/记录/告警/待发队列（账号与令牌保留），
+> `python3 server.py --reset-data --yes` 清空计划/实例/事件/记录/告警/待发队列（账号与令牌保留，
+> 顺手给每位老人补一条 `data_reset` 事件把「久未活动」计时归零；清完手机端要重新配对，游标被清零了），
 > 加 `--seed` 会再放回三条演示计划；不带 `--yes` 只打印提示、退出码 2，防止在云上手滑。
 
 ## 验收
