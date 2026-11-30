@@ -1,0 +1,12 @@
+# 作用：容器构建白名单（构建上下文是 server/，别把本地数据库、备份、缓存烤进镜像）。
+*.db
+*.db-wal
+*.db-shm
+backups/
+__pycache__/
+*.pyc
+.env
+.env.*
+!*.env.example
+evidence/
+acceptance*.json
