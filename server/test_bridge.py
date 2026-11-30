@@ -67,9 +67,16 @@ class FakeBroker(threading.Thread):
                 for topic, payload in self.pushes:          # 订阅成功后按顺序推上行报文
                     conn.sendall(bridge.pkt_publish(topic, payload))
             while True:                                     # 之后只回 PINGRESP，直到对端关闭
-                head, _ = bridge.read_packet(conn, timeout=15)
+                head, body = bridge.read_packet(conn, timeout=15)
                 if head >> 4 == 12:
                     conn.sendall(b"\xd0\x00")
+                elif head >> 4 == 8:
+                    # 桥会订阅多个 topic（自己的 + §3.4 的 home/presence 别名），
+                    # 真实 broker 每个 SUBSCRIBE 都要回 SUBACK，假 broker 也得回。
+                    pid = body[:2]
+                    tlen = struct.unpack("!H", body[2:4])[0]
+                    self.subscribed.append(body[4:4 + tlen].decode())
+                    conn.sendall(b"\x90\x03" + pid + b"\x00")
         except (ConnectionError, socket.timeout, OSError):
             pass
         except Exception as exc:  # noqa: BLE001
@@ -201,6 +208,10 @@ def main():
             ("home/sensor/presence", "这不是JSON"),        # 坏报文：忽略且不崩
             ("home/sensor/presence",
              json.dumps({"elder_id": "u-elder", "present": False, "source": "ld2410c"})),
+            # 第二阶段计划 §3.4 的板端报文：topic 叫 home/presence，字段是 0/1 的 presence
+            ("home/presence",
+             json.dumps({"presence": 1, "moving": 0, "dist_cm": 180, "still_s": 3600,
+                         "up_ms": 123456})),
         ]
         broker = FakeBroker(pushes)
         broker.start()
@@ -213,7 +224,7 @@ def main():
               (r.stderr.strip().splitlines() or [""])[-1][:70])
         check("订阅了 home/sensor/presence", bridge.PRESENCE_TOPIC in broker.subscribed,
               ",".join(broker.subscribed) or "未收到 SUBSCRIBE")
-        check("上行 presence 落成 HTTP 上报（2 条）", len(posts) == 2,
+        check("上行 presence 落成 HTTP 上报（3 条）", len(posts) == 3,
               "实际 %d 条：%s" % (len(posts), [p["body"] for p in posts]))
         if posts:
             check("第一条 present=true 且带老人账号",
@@ -224,10 +235,15 @@ def main():
                   posts[0]["body"].get("source") == "mqtt:ld2410c",
                   posts[0]["body"].get("source", ""))
             check("第二条 present=false 也被转（人离开了）",
-                  posts[-1]["body"].get("present") is False,
-                  str(posts[-1]["body"]))
-        check("回显 topic（/seen）没有被转回去", len(posts) == 2,
-              "若为 3 条说明存在回环风险")
+                  any(p["body"].get("present") is False for p in posts),
+                  str([p["body"] for p in posts]))
+        check("回显 topic（/seen）没有被转回去", len(posts) == 3,
+              "若为 4 条说明存在回环风险")
+        plan_post = [p for p in posts if "dist_cm" in p["query"]]
+        check("计划 §3.4 的 home/presence（presence=0/1）也认",
+              bool(plan_post) and plan_post[0]["body"].get("present") is True,
+              "plan 报文 → %s ?%s" % (plan_post[0]["body"] if plan_post else "-",
+                                      urllib.parse.urlencode(plan_post[0]["query"]) if plan_post else "-"))
         check("坏报文不崩溃（桥仍正常退出）", r.returncode == 0 and "不是 JSON" in r.stdout,
               "stdout 含提示：%s" % ("不是 JSON" in r.stdout))
         check("下行也照常跑（拉过 outbox）", FakeApi.outbox_gets >= 1,
