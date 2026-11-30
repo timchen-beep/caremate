@@ -144,7 +144,7 @@
   <!-- 计划 -->
   <div id="v-plans" class="hide">
     <div class="panel">
-      <h2>新增计划 <span class="sub">7 种重复规则</span></h2>
+      <h2 id="planFormTitle">新增计划 <span class="sub">7 种重复规则</span></h2>
       <form class="inline" id="planForm">
         <label>名称<input id="pTitle" placeholder="如 苯磺酸氨氯地平 5mg"></label>
         <label>类别
@@ -178,7 +178,8 @@
         </label>
         <label id="wrapOffset" class="hide">偏移（分钟，负=餐前）<input id="pOffset" value="30" style="width:100px"></label>
         <label>备注<input id="pNote" placeholder="餐后 / 随餐"></label>
-        <button class="btn" type="submit">新增</button>
+        <button class="btn" type="submit" id="planSubmit">新增</button>
+        <button class="btn line hide" type="button" id="planCancel">取消修改</button>
       </form>
       <div class="msg" id="planMsg"></div>
     </div>
@@ -417,6 +418,7 @@ function renderToday(ov) {
 
 // 函数 renderPlans：渲染计划列表与暂停/恢复
 function renderPlans(plans) {
+  window.__plans = plans || [];
   $("planCount").textContent = "共 " + plans.length + " 条";
   $("planRows").innerHTML = plans.length ? plans.map((p) => {
     const r = p.rule || {};
@@ -430,7 +432,8 @@ function renderPlans(plans) {
       "<td>" + esc((p.times || "—").replace(/,/g, " / ")) + "</td><td>" + esc(p.dose || "—") + "</td>" +
       "<td>" + (p.active ? '<span class="pill ok">启用</span>' : '<span class="pill idle">停用</span>') +
       (p.paused_until ? ' <span class="pill warn">暂停至 ' + esc(p.paused_until) + "</span>" : "") + "</td>" +
-      '<td><button class="btn tiny line" data-plan="' + p.id + "|" + (p.active ? 0 : 1) + '">' +
+      '<td><button class="btn tiny line" data-edit="' + p.id + '">修改</button>' +
+      '<button class="btn tiny line" data-plan="' + p.id + "|" + (p.active ? 0 : 1) + '">' +
       (p.active ? "停用" : "启用") + '</button>' +
       '<button class="btn tiny line" data-pause="' + p.id + '">暂停 1 天</button>' +
       '<button class="btn tiny warn" data-del="' + p.id + '">删除</button></td></tr>';
@@ -594,9 +597,10 @@ async function refresh() {
 
 /* ---------------- 交互 ---------------- */
 document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("button[data-occ],button[data-plan],button[data-pause],button[data-del],button[data-rec-edit],button[data-rec-del],button[data-ack]");
+  const b = ev.target.closest("button[data-occ],button[data-plan],button[data-pause],button[data-del],button[data-rec-edit],button[data-rec-del],button[data-ack],button[data-edit]");
   if (!b) return;
   try {
+    if (b.dataset.edit) { startEditPlan(b.dataset.edit); return; }
     if (b.dataset.occ) {
       const parts = b.dataset.occ.split("|");
       // 文档 4.2.5：所有状态变更走同一入口，并写入 acting identity
@@ -652,6 +656,45 @@ $("pRule").onchange = () => {
   $("pN").placeholder = k === "monthly" ? "几号" : (k === "course" ? "天数" : "N");
 };
 
+// ---------------- 修改计划：读进表单，保存时走 PUT
+let editingPlanId = null;
+
+function startEditPlan(id) {
+  const p = (window.__plans || []).find((x) => x.id === id);
+  if (!p) return;
+  const r = p.rule || {};
+  $("pTitle").value = p.title || "";
+  $("pKind").value = p.kind || "medication";
+  $("pDose").value = p.dose || "";
+  $("pNote").value = p.note || "";
+  $("pTimes").value = (p.times || "08:00").toString();
+  const kinds = ["daily", "weekly", "interval", "monthly", "course", "mealOffset", "once"];
+  const k = kinds.indexOf(r.kind) >= 0 ? r.kind : "daily";
+  $("pRule").value = k;
+  if ($("pRule").onchange) $("pRule").onchange();      // 展开对应字段
+  if (k === "weekly") $("pWeek").value = (p.weekdays || "1,2,3,4,5").toString();
+  if (k === "interval") $("pN").value = r.n || 2;
+  if (k === "monthly") $("pN").value = r.day || 1;
+  if (k === "course") $("pN").value = r.days || 7;
+  if (k === "mealOffset") { $("pAnchor").value = r.anchor || "breakfast"; $("pOffset").value = r.offset || 30; }
+  if (k === "once") $("pDate").value = r.date || "";
+  editingPlanId = id;
+  $("planFormTitle").innerHTML = '修改计划 <span class="sub">' + esc(p.title || "") + '</span>';
+  $("planSubmit").textContent = "保存修改";
+  $("planCancel").classList.remove("hide");
+  $("planForm").scrollIntoView({ behavior: "smooth", block: "center" });
+  msg($("planMsg"), "正在修改这条计划，改完点「保存修改」", "");
+}
+
+function resetPlanForm() {
+  editingPlanId = null;
+  $("planFormTitle").innerHTML = '新增计划 <span class="sub">7 种重复规则</span>';
+  $("planSubmit").textContent = "新增";
+  $("planCancel").classList.add("hide");
+}
+
+$("planCancel").onclick = () => { resetPlanForm(); msg($("planMsg"), "已取消修改", ""); };
+
 $("planForm").onsubmit = async (ev) => {
   ev.preventDefault();
   const k = $("pRule").value;
@@ -665,17 +708,24 @@ $("planForm").onsubmit = async (ev) => {
     if (!$("pDate").value) { msg($("planMsg"), "一次性提醒要先选日期", "bad"); return; }
     rule.date = $("pDate").value;
   }
+  const payload = JSON.stringify({
+    user_id: ELDER, title: $("pTitle").value.trim(), kind: $("pKind").value,
+    times: $("pTimes").value, weekdays: $("pWeek").value, dose: $("pDose").value,
+    note: $("pNote").value, rule: rule
+  });
   try {
-    await api("/api/v1/plans", { method: "POST", body: JSON.stringify({
-      user_id: ELDER, title: $("pTitle").value.trim(), kind: $("pKind").value,
-      times: $("pTimes").value, weekdays: $("pWeek").value, dose: $("pDose").value,
-      note: $("pNote").value, rule: rule
-    }) });
-    msg($("planMsg"), "已新增并下发（App 端「今天的计划」可见）", "ok");
-    $("pTitle").value = "";
+    if (editingPlanId) {
+      await api("/api/v1/plans/" + encodeURIComponent(editingPlanId), { method: "PUT", body: payload });
+      msg($("planMsg"), "已保存修改（手机端下次同步生效）", "ok");
+      resetPlanForm();
+    } else {
+      await api("/api/v1/plans", { method: "POST", body: payload });
+      msg($("planMsg"), "已新增并下发（App 端「今天的计划」可见）", "ok");
+      $("pTitle").value = "";
+    }
     await refresh();
   } catch (e) {
-    msg($("planMsg"), "新增失败：" + e.message, "bad");
+    msg($("planMsg"), (editingPlanId ? "保存失败：" : "新增失败：") + e.message, "bad");
   }
 };
 
