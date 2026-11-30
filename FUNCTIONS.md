@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（161 个）
+# 函数索引（163 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -143,6 +143,8 @@
 | `server/server.py` | `tzinfo` | 当前时区。顺序：系统 tz 库 → 内置规则 → 固定 +08:00 |
 | `server/server.py` | `utc_now` | 当前 UTC 时间（带时区），全库时间基准 |
 | `server/v1_adapter.py` | `_alarm` | 呼救/告警（occurrence_id 可空，source=manual） |
+| `server/v1_adapter.py` | `_companion_read` | GET 读快照（给家属看板），不带 device_id 时列设备 |
+| `server/v1_adapter.py` | `_companion_write` | PUT 上传 / DELETE 撤回 |
 | `server/v1_adapter.py` | `_ensure_row_seq` | 取某行序号；没有则分配一个（保证 since=0 时能拿到全量） |
 | `server/v1_adapter.py` | `_events` | 上报事件（单条或批量），去重 + 走 transition() |
 | `server/v1_adapter.py` | `_last_event_id` | 该实例最后一条事件的 id（端上用来判重放） |
