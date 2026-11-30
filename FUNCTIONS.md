@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（165 个）
+# 函数索引（167 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -154,6 +154,8 @@
 | `server/v1_adapter.py` | `_plan_write` | 计划的 POST / PATCH / DELETE（rule 四种 → 本服务 times/weekdays/rule） |
 | `server/v1_adapter.py` | `_record_write` | 记录的 POST / PATCH（at 毫秒 → occurred_at 墙钟） |
 | `server/v1_adapter.py` | `_resolve_occurrence` | 端上 int64 occurrenceId → 本地 occurrence id |
+| `server/v1_adapter.py` | `_resolve_occurrence` | 端上算的 int64 occurrenceId → 本地 occurrences.id |
+| `server/v1_adapter.py` | `_sos_recent` | 60 秒内已经报过 sos 就不再报。 |
 | `server/v1_adapter.py` | `current_seq` | 当前序号（不递增） |
 | `server/v1_adapter.py` | `ensure_tables` | 建适配层自己的三张表（不动业务表） |
 | `server/v1_adapter.py` | `handle_body` | 处理 /v1/* 的写请求（body 由调用方解析好传入，避免二次读 rfile） |
