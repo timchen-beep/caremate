@@ -2,7 +2,7 @@
 # 作用：颐伴手机端（Qt/QML）v1.1 契约验收：7 个 /v1/* 接口 + 4 份 fixtures 形状 + 端上 ID 公式 + 批量拒收 + 手机端 fire/呼救两种真实动作 + 看板改删计划的增量同步 + 记录幂等/撤销
 """端上契约验收（对齐 fspro7967/yiban_android_app 的 docs/fixtures/*.json）。
 
-22 项：
+24 项：
 1. 形状：GET /v1/state 的 occurrence 字段（与 state_since.json 逐键比对）
 2. 形状：GET /v1/plans 的 plan 字段（与 plans_since.json 逐键比对）
 3. 游标：同一次变化的第二次拉取返回空（增量语义）
@@ -25,6 +25,8 @@
 20. 陪伴快照 GET：家属能读摘要 + 对话 + 档案（按 device_id）
 21. 陪伴快照隔离：?user_id= 别人的老人 403，不存在的设备 404
 22. 陪伴快照撤回：DELETE 后本人 200、家属再读 404
+23. 能力协商：GET /v1/hello 回版本 + 动作表 + features（端上先问一句再决定怎么同步）
+24. 呼救去重：60 秒内连按两次只报一条 sos（两条上报路径不会各打一遍）
 """
 
 import json
@@ -310,6 +312,27 @@ def main():
     ok_cdel = st_d == 200 and dd.get("deleted") is True and st_gone == 404
     check("陪伴快照 DELETE 撤回（删后读 404）", ok_cdel,
           "status=%s 删后 %s" % (st_d, st_gone))
+
+    # ⑲ 能力协商：端上来之前先问一句，比"发个请求看会不会 400"稳
+    st_h, hello = call("/v1/hello", ELDER)
+    feats = hello.get("features") or {}
+    ok_hello = (st_h == 200 and bool(hello.get("version")) and feats.get("rejected_retryable") is True
+                and feats.get("occurrence_nearest_fallback") is True and feats.get("companion_snapshot") is True
+                and "confirm" in (hello.get("actions") or []))
+    check("能力协商 GET /v1/hello", ok_hello,
+          "status=%s version=%s features=%d 项" % (st_h, hello.get("version"), len(feats)))
+
+    # ⑳ 呼救去重：端上有两条上报路径（/v1/alarm source=manual 与 events occurrence_id=0），
+    #    一次按键不该让家属手机上响两遍，60 秒内只留一条 sos
+    call("/v1/alarm", ELDER, {"level": 3, "reason": "sos", "source": "manual", "device_id": "dedupe-1"})
+    time.sleep(1.0)
+    st_a2, a2 = call("/v1/alarm", ELDER, {"level": 3, "reason": "sos", "source": "manual",
+                                          "device_id": "dedupe-1"})
+    st_al, alarms_now = call("/api/v1/alarms?limit=20", FAM)
+    sos_n = len([x for x in (alarms_now.get("items") or []) if x.get("kind") == "sos"])
+    ok_dedupe = st_a2 == 200 and a2.get("duplicate") is True and sos_n == 1
+    check("呼救 60 秒内只报一条（第二次 duplicate）", ok_dedupe,
+          "第二次 duplicate=%s sos 条数=%d" % (a2.get("duplicate"), sos_n))
 
     width = max(len(r[0]) for r in RESULTS)
     print("=" * 70)
