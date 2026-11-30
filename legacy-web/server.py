@@ -586,6 +586,8 @@ def reset_data(reseed=False):
 
     用途：演示库跑几天后看板上全是 missed/inactivity（那是数据不是 bug），
     答辩或换场景前一条命令回到干净状态：`python server.py --reset-data --yes`。
+    清完会给每位老人补一条 data_reset 事件，让「久未活动」从此刻重新计时
+    （否则下一次 tick 立刻报「已经 500 多小时没有动静」，那是假警）。
     """
     biz = ("outbox", "alarms", "records", "events", "occurrences", "plans")
     v1 = ("v1_map", "v1_seq", "v1_rowseq", "v1_events")
@@ -600,6 +602,17 @@ def reset_data(reseed=False):
                 conn.execute("DELETE FROM %s" % table)
             except sqlite3.OperationalError:
                 pass
+        # 清完必须把「久未活动」的计时器一起归零：事件表空了以后 inactivity_check
+        # 会退回用 users.created_at 当基准，一清完就报「已经 527.7 小时没有确认」。
+        # 做法是给每位老人补一条 system 事件（action=data_reset），它只当计时起点，
+        # 不计入统计、不改任何实例状态。
+        stamp = iso(utc_now())
+        for u in conn.execute("SELECT id FROM users WHERE role='elder'").fetchall():
+            conn.execute(
+                "INSERT OR IGNORE INTO events (event_id, occurrence_id, user_id, action, actor,"
+                " source, payload, at_utc, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("reset:%s:%s" % (u["id"], stamp), "", u["id"], "data_reset", "system",
+                 "admin", "{}", stamp, stamp))
         if reseed:
             seed_demo_plans(conn)
         conn.commit()
