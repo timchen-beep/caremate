@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（166 个）
+# 文件索引（170 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -121,12 +121,16 @@
 | `scripts/40-chaos.sh` | 四种异常一键复现：断网 / 重启 / 改时间 / 连点，用于验收 |
 | `scripts/50-verify-system.sh` | 系统改造 8 项自检：priv-app、精确闹钟、通知、Doze、默认桌面、状态栏、进程、AlarmManager |
 | `scripts/README.md` | Android 系统级改造脚本的说明：每个脚本做什么、按什么顺序执行、怎么回滚 |
+| `server/.dockerignore` | 容器构建白名单（构建上下文是 server/，别把本地数据库、备份、缓存烤进镜像）。 |
 | `server/DEMO.md` | 8 分钟演示脚本（后端侧）：怎么起服务、怎么演到点与呼救 |
+| `server/Dockerfile` | CareMate 后端的容器镜像（本地/答辩机兜底部署，对应第二阶段计划 W4）。 |
 | `server/README.md` | 后端说明：接口清单、部署方式、验收命令与设计取舍 |
 | `server/bridge.py` | MQTT 桥：把 outbox 里的事件用零依赖 MQTT 3.1.1 客户端 publish 到 broker，再标记已消费；并订阅 home/sensor/presence 把雷达上报转成一次 HTTP POST |
 | `server/deploy/Caddyfile` | 反向代理与自动 HTTPS：把域名转发到 127.0.0.1:8000 |
+| `server/deploy/DOCKER.md` | 答辩机 / 临时演示机上没有 systemd、不想装 Python 时，用容器把后端跑起来。 |
 | `server/deploy/README.md` | 部署说明：反代终止 TLS、应用单进程的原因与步骤 |
 | `server/deploy/caremate.service` | systemd 单元：以单进程跑后端（多进程会有两个调度循环） |
+| `server/deploy/docker-compose.yml` | CareMate 后端容器编排（本地/答辩机兜底，对应第二阶段计划 W4）。 |
 | `server/deploy/setup.sh` | 服务器一键部署：装依赖、建账号目录、生成/复用 .env 令牌、systemd、可选 Caddy、自检 |
 | `server/docs/HARDWARE.md` | 硬件接入：香橙派/树莓派/ESP32 分工、接线、topic 表 |
 | `server/evidence-验收汇总.md` | 十套验收的汇总证据：命令、时间、通过数（由 tools/collect_evidence.py 生成） |
