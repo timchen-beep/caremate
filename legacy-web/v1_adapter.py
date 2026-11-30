@@ -282,6 +282,39 @@ def handle_get(handler, path, query):
     if since < 0:
         since = 0
 
+    if path == "/v1/hello":
+        # 能力协商：端上先问一句再决定怎么同步，比"发一个请求看会不会 400"稳。
+        handler.json(200, {
+            "ok": True,
+            "service": "caremate",
+            "version": S.VERSION,
+            "patches": getattr(S, "PATCHES", []),
+            "tz": S.CONFIG["tz"],
+            "utc_offset_min": int(S.tzinfo().utcoffset(S.utc_now()).total_seconds() // 60),
+            "window_min": S.CONFIG["th3"],
+            "escalate_after_min": S.CONFIG["th1"],
+            "actions": sorted(ACTION_MAP.keys()),
+            "features": {
+                "batch_events": True,
+                "rejected_retryable": True,
+                "plans_incremental": True,
+                "plans_soft_delete": True,
+                "records_idempotent": True,
+                "records_revoke": True,
+                "companion_snapshot": True,
+                "fire_action": True,
+                "sos_without_occurrence": True,
+                "occurrence_nearest_fallback": True,
+            },
+            "limits": {
+                "events_per_batch": 200,
+                "state_page": 500,
+                "companion_dialogs": COMPANION_MAX_DIALOGS,
+                "companion_bytes": COMPANION_MAX_BYTES,
+            },
+        })
+        return True
+
     if path == "/v1/state":
         today = S.utc_now().astimezone(S.tzinfo()).date()
         with S.connect() as conn:
@@ -437,7 +470,7 @@ def _events(handler, body, elder):
                 conn.commit()
                 accepted.append({"event_id": event_id, "server_seq": int(dup["seq"]), "applied": False})
                 continue
-            oid = _resolve_occurrence(conn, oid_int, elder)
+            oid = _resolve_occurrence(conn, oid_int, elder, near_ms=item.get("ts"))
         # 手机端到点弹提醒发 action="fire"（app_core.cpp 的 appendEvent(occurrenceId,"fire","")）。
         # 语义只是"我把这条显出来了"，**不改服务端状态**：服务端自己按 th1/th3 判 notified/missed。
         # 旧版词表没有 fire → 每条都 bad_request 终态拒收，队列越堆越多；
@@ -472,8 +505,12 @@ def _events(handler, body, elder):
         # 没有实例的 escalate 只可能是手动呼救，直接走 sos()。
         if not oid and action == "escalated":
             reason = str(item.get("reason") or "").strip()
-            S.sos(elder, actor=elder, note="" if reason in ("", "sos") else reason,
-                  device=str(item.get("device_id") or ""))
+            with S.connect() as conn:
+                ensure_tables(conn)
+                dup_sos = _sos_recent(conn, elder)
+            if not dup_sos:
+                S.sos(elder, actor=elder, note="" if reason in ("", "sos") else reason,
+                      device=str(item.get("device_id") or ""))
             with S.connect() as conn:
                 ensure_tables(conn)
                 seq = next_seq(conn)
@@ -566,7 +603,10 @@ def _events(handler, body, elder):
 
 
 # 函数 _resolve_occurrence：端上 int64 occurrenceId → 本地 occurrence id
-def _resolve_occurrence(conn, oid_int, elder=None):
+# 函数 _resolve_occurrence：端上算的 int64 occurrenceId → 本地 occurrences.id
+# near_ms 是端上报的时间戳：公式对不上时（两边时区不同、端上按自己本地日算 julian），
+# 用「同计划 + 到点时间差 ≤ 2 分钟」兜底；再兜不到才算 occurrence_not_found。
+def _resolve_occurrence(conn, oid_int, elder=None, near_ms=None):
     if oid_int in (None, "", 0):
         return None
     try:
@@ -593,10 +633,37 @@ def _resolve_occurrence(conn, oid_int, elder=None):
         seen[day] = seq_in_day + 1
         if occurrence_int_id(conn, local_plan_int, slot, seq_in_day) == target:
             return row["id"]
-    return None
+    if not near_ms:
+        return None
+    stamp = S.parse_iso(iso_of_ms(near_ms))
+    if stamp is None:
+        return None
+    best, best_gap = None, 121.0
+    for row in rows:
+        try:
+            gap = abs((S.parse_iso(row["due_at"]) - stamp).total_seconds())
+        except Exception:  # noqa: BLE001
+            continue
+        if gap < best_gap:
+            best, best_gap = row["id"], gap
+    return best
 
 
 # 函数 _alarm：呼救/告警（occurrence_id 可空，source=manual）
+# 函数 _sos_recent：60 秒内已经报过 sos 就不再报。
+# 端上呼救有两条路（POST /v1/alarm source=manual 和 events{occurrence_id:0,action:escalate}），
+# 两条都走 S.sos()，一次按键会打出两条 level 3 告警，家属手机上响两遍。
+SOS_DEDUPE_SECONDS = 60
+
+
+def _sos_recent(conn, elder, seconds=SOS_DEDUPE_SECONDS):
+    row = conn.execute(
+        "SELECT id FROM alarms WHERE user_id=? AND kind='sos' AND created_at >= ?"
+        " ORDER BY created_at DESC LIMIT 1",
+        (elder, S.iso(S.utc_now() - timedelta(seconds=seconds)))).fetchone()
+    return row["id"] if row else None
+
+
 def _alarm(handler, body, elder):
     try:
         level = int(body.get("level") or 1)
@@ -613,7 +680,14 @@ def _alarm(handler, body, elder):
         seq = next_seq(conn)
         conn.commit()
     if level >= 3 or str(body.get("source") or "") == "manual" or not oid:
-        S.sos(elder, elder, note=reason or "端上呼救", device=device)
+        with S.connect() as conn:
+            ensure_tables(conn)
+            dup_sos = _sos_recent(conn, elder)
+        if not dup_sos:
+            S.sos(elder, elder, note=reason or "端上呼救", device=device)
+        handler.json(200, {"sent": True, "channel": "webhook", "server_seq": seq,
+                           **({"duplicate": True, "alarm_id": dup_sos} if dup_sos else {})})
+        return True
     else:
         S.raise_alarm(elder, "escalated", level, oid, reason or "未确认")
     handler.json(200, {"sent": True, "channel": "webhook", "server_seq": seq})
@@ -931,6 +1005,14 @@ def _companion_read(handler, query, user, elder):
             handler.json(403, {"error": "没有权限查看该老人的陪伴记录"})
             return True
         elder = want
+    elif not user.get("paired_elder"):
+        # 演示用的家属令牌既没有 paired_elder 也没有 ?user_id=，直接查会查到"家属自己"、
+        # 列表永远是空的。看板其他接口都是"退回 links 表第一条"，这里保持一致。
+        with S.connect() as conn:
+            link = conn.execute("SELECT elder_id FROM links WHERE family_id=? ORDER BY created_at LIMIT 1",
+                                (user["id"],)).fetchone()
+        if link:
+            elder = link["elder_id"]
     with S.connect() as conn:
         ensure_tables(conn)
         if not dev:
