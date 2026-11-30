@@ -2,7 +2,7 @@
 # 作用：颐伴手机端（Qt/QML）v1.1 契约验收：7 个 /v1/* 接口 + 4 份 fixtures 形状 + 端上 ID 公式 + 批量拒收 + 手机端 fire/呼救两种真实动作 + 看板改删计划的增量同步 + 记录幂等/撤销
 """端上契约验收（对齐 fspro7967/yiban_android_app 的 docs/fixtures/*.json）。
 
-18 项：
+22 项：
 1. 形状：GET /v1/state 的 occurrence 字段（与 state_since.json 逐键比对）
 2. 形状：GET /v1/plans 的 plan 字段（与 plans_since.json 逐键比对）
 3. 游标：同一次变化的第二次拉取返回空（增量语义）
@@ -18,8 +18,13 @@
 13. 看板建计划 → 端上增量（/v1/plans?since=）能拉到，version=1
 14. 看板改计划 → 端上增量收到新内容，version 加 1（以前完全不 bump，端上永远跳过）
 15. 看板删计划 → 端上增量收到 deleted:true（软删留 tombstone，以前硬删收不到）
-16. 记录幂等/撤销：同一 client_id 连发两次只落一条；DELETE /v1/records/{id} 能撤到云端
-17. 重复撤销幂等：同一条记录再删一次仍 200（already:true），不报 400
+16. 记录幂等：同一 client_id 连发两次只落一条，两次 record_id 相同
+17. 撤销：DELETE /v1/records/{id} 能撤到云端（30 分钟窗口内）
+18. 重复撤销幂等：同一条记录再删一次仍 200（already:true），不报 400
+19. 陪伴快照 PUT：上传后回 stored_at + dialogs 条数；同内容重传 unchanged:true 且 stored_at 不变
+20. 陪伴快照 GET：家属能读摘要 + 对话 + 档案（按 device_id）
+21. 陪伴快照隔离：?user_id= 别人的老人 403，不存在的设备 404
+22. 陪伴快照撤回：DELETE 后本人 200、家属再读 404
 """
 
 import json
@@ -258,6 +263,42 @@ def main():
                and del_again.get("already") is True and del_again.get("server_seq"))
     check("重复撤销同一条记录（幂等）", ok_idem,
           "status=%s already=%s seen=%s" % (st_again, del_again.get("already"), del_again.get("server_seq")))
+
+    # ⑮～⑱ §3.5 陪伴记录上云（第二阶段计划 W2 末交付；AG1 传，CL2 家属看板读）
+    dev = "test-dev-%s" % stamp
+    now_ms = int(time.time() * 1000)
+    snap = {"device_id": dev, "snapshot_at": now_ms,
+            "profile": {"name": "王秀兰", "call": "王奶奶", "chronic": ["高血压"]},
+            "summary": "今天聊了两次，提醒了三次吃药。",
+            "dialogs": [{"ts": now_ms - 60000, "role": "elder", "text": "今天天气真好"},
+                        {"ts": now_ms - 30000, "role": "agent", "text": "是呀，八点记得吃降压药"}]}
+    st_p1, put1 = call("/v1/companion/snapshot", ELDER, snap, method="PUT")
+    st_p2, put2 = call("/v1/companion/snapshot", ELDER, snap, method="PUT")
+    ok_put = (st_p1 == 200 and bool(put1.get("stored_at")) and put1.get("dialogs") == 2
+              and st_p2 == 200 and put2.get("unchanged") is True
+              and put2.get("stored_at") == put1.get("stored_at"))
+    check("陪伴快照 PUT 上传 + 重复提交幂等", ok_put,
+          "第一次 %s dialogs=%s；第二次 unchanged=%s" % (st_p1, put1.get("dialogs"), put2.get("unchanged")))
+
+    st_g, got = call("/v1/companion/snapshot?device_id=%s" % dev, FAM)
+    got_dialogs = got.get("dialogs") or []
+    ok_get = (st_g == 200 and got.get("elder_id") == "u-elder" and got.get("count") == 2
+              and bool(got_dialogs) and got_dialogs[0].get("role") == "elder"
+              and bool(got.get("summary")))
+    check("陪伴快照 家属可读（摘要 + 对话 + 档案）", ok_get,
+          "status=%s count=%s summary=%s" % (st_g, got.get("count"), "有" if got.get("summary") else "无"))
+
+    st_o, _ = call("/v1/companion/snapshot?user_id=u-nobody", FAM)
+    st_n, _ = call("/v1/companion/snapshot?device_id=no-such-device", FAM)
+    ok_iso = st_o == 403 and st_n == 404
+    check("陪伴快照 越权 403 / 不存在的设备 404", ok_iso,
+          "user_id 越权 %s，不存在设备 %s" % (st_o, st_n))
+
+    st_d, dd = call("/v1/companion/snapshot?device_id=%s" % dev, ELDER, None, method="DELETE")
+    st_gone, _ = call("/v1/companion/snapshot?device_id=%s" % dev, FAM)
+    ok_cdel = st_d == 200 and dd.get("deleted") is True and st_gone == 404
+    check("陪伴快照 DELETE 撤回（删后读 404）", ok_cdel,
+          "status=%s 删后 %s" % (st_d, st_gone))
 
     width = max(len(r[0]) for r in RESULTS)
     print("=" * 70)
