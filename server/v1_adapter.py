@@ -35,6 +35,8 @@ HTTP 契约（`docs/端上接口规范_v1.1.md` §8，形状见 `docs/fixtures/*
 形状以 `docs/fixtures/*.json` 为准；`server/test_v1.py` 用同四份 fixtures 的字段做断言。
 """
 
+import hashlib
+import urllib.parse
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -316,6 +318,9 @@ def handle_get(handler, path, query):
                            "server_time": int(S.utc_now().timestamp() * 1000)})
         return True
 
+    if path == "/v1/companion/snapshot":
+        return _companion_read(handler, query, user, elder)
+
     handler.json(404, {"error": "bad_request", "detail": "no route: %s" % path})
     return True
 
@@ -352,6 +357,9 @@ def handle_body(handler, path, body, method):
 
     if path.startswith("/v1/records/"):
         return _record_write(handler, body, elder, path.rsplit("/", 1)[-1], method)
+
+    if path == "/v1/companion/snapshot":
+        return _companion_write(handler, body, elder, method)
 
     handler.json(404, {"error": "bad_request", "detail": "no route: %s" % path})
     return True
@@ -761,4 +769,174 @@ def _record_write(handler, body, elder, record_int, method):
     if duplicate:
         body_out["duplicate"] = True
     handler.json(200 if duplicate else (201 if method == "POST" else 200), body_out)
+    return True
+
+
+# ================================================================ 陪伴记录上云（计划 §3.5）
+# 契约（第二阶段计划 §3.5）：
+#   PUT /v1/companion/snapshot              按 device_id 全量覆盖，重复提交幂等 → {stored_at}
+#   GET /v1/companion/snapshot?device_id=…  家属看板读
+# 之所以按 device_id 而不是 user_id 做键：换手机时老人可能有两台设备各传各的，
+# 覆盖粒度应该是"这台设备的一份完整快照"，不是"这位老人的聊天流水"。
+COMPANION_MAX_DIALOGS = 200        # 计划里是"最近 10 轮 + 滚动摘要"，这里留 200 条上限兜住全量上传
+COMPANION_MAX_TEXT = 2000          # 单句上限，超了截断而不是拒收（老人说话不该因为太长丢失）
+COMPANION_MAX_SUMMARY = 4000
+COMPANION_MAX_PROFILE = 16 * 1024
+COMPANION_MAX_BYTES = 512 * 1024
+
+
+def _companion_device(value):
+    """device_id 只接受可见 ASCII：它要进 URL 查询串，也要进看板展示。"""
+    dev = str(value or "").strip()[:64]
+    if not dev:
+        return ""
+    return dev if all(32 < ord(c) < 127 for c in dev) else ""
+
+
+def _companion_bad(handler, message):
+    handler.json(400, {"error": {"code": "bad_request", "message": message, "retryable": False}})
+    return True
+
+
+# 函数 _companion_write：PUT 上传 / DELETE 撤回
+def _companion_write(handler, body, elder, method):
+    body = body or {}
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query)
+    dev = _companion_device((q.get("device_id") or [""])[0] or body.get("device_id"))
+    if not dev:
+        return _companion_bad(handler, "缺少 device_id（这台设备的标识，1-64 个可见字符）")
+
+    if method == "DELETE":
+        with S.connect() as conn:
+            ensure_tables(conn)
+            row = conn.execute("SELECT user_id FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
+            if not row or row["user_id"] != elder:
+                handler.json(404, {"error": {"code": "not_found", "message": "这台设备没有上传过陪伴记录", "retryable": False}})
+                return True
+            conn.execute("DELETE FROM companion_snapshots WHERE device_id=?", (dev,))
+            conn.commit()
+        handler.json(200, {"device_id": dev, "deleted": True})
+        return True
+
+    profile = body.get("profile") or {}
+    if not isinstance(profile, dict):
+        return _companion_bad(handler, "profile 必须是对象（称呼、慢病、忌口等）")
+    dialogs = body.get("dialogs") or []
+    if not isinstance(dialogs, list):
+        return _companion_bad(handler, "dialogs 必须是数组")
+    if len(dialogs) > COMPANION_MAX_DIALOGS:
+        handler.json(413, {"error": {"code": "too_large",
+                                     "message": "dialogs 超过 %d 条，请只传最近的" % COMPANION_MAX_DIALOGS,
+                                     "retryable": False}})
+        return True
+
+    clean = []
+    for item in dialogs:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        role = {"user": "elder", "老人": "elder", "assistant": "agent", "助手": "agent"}.get(role, role)
+        if role not in ("elder", "agent"):
+            role = "elder"
+        try:
+            ts = int(item.get("ts") or 0)
+        except (TypeError, ValueError):
+            ts = 0
+        clean.append({"ts": ts, "role": role,
+                      "text": str(item.get("text") or "")[:COMPANION_MAX_TEXT]})
+
+    summary = str(body.get("summary") or "")[:COMPANION_MAX_SUMMARY]
+    try:
+        snap_at = int(body.get("snapshot_at") or 0)
+    except (TypeError, ValueError):
+        snap_at = 0
+
+    profile_json = json.dumps(profile, ensure_ascii=False, sort_keys=True)
+    if len(profile_json.encode("utf-8")) > COMPANION_MAX_PROFILE:
+        handler.json(413, {"error": {"code": "too_large", "message": "profile 超过 16 KB", "retryable": False}})
+        return True
+    dialogs_json = json.dumps(clean, ensure_ascii=False)
+    size = len(dialogs_json.encode("utf-8"))
+    if size > COMPANION_MAX_BYTES:
+        handler.json(413, {"error": {"code": "too_large",
+                                     "message": "dialogs 超过 512 KB，请只传最近的对话",
+                                     "retryable": False}})
+        return True
+
+    # 幂等：内容没变就沿用原来的 stored_at，端上重传不会让"最后上传时间"乱跳
+    digest = hashlib.sha256(
+        json.dumps({"profile": profile, "summary": summary, "dialogs": clean},
+                   ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    with S.connect() as conn:
+        ensure_tables(conn)
+        row = conn.execute("SELECT stored_at, content_hash FROM companion_snapshots WHERE device_id=?",
+                           (dev,)).fetchone()
+        unchanged = bool(row and row["content_hash"] == digest)
+        if unchanged:
+            stored_at = row["stored_at"]
+            conn.execute("UPDATE companion_snapshots SET snapshot_at=MAX(snapshot_at, ?) WHERE device_id=?",
+                         (snap_at, dev))
+        else:
+            stored_at = S.iso(S.utc_now())
+            conn.execute(
+                "INSERT INTO companion_snapshots"
+                " (device_id, user_id, snapshot_at, profile, summary, dialogs, stored_at, content_hash, bytes)"
+                " VALUES (?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(device_id) DO UPDATE SET user_id=excluded.user_id, snapshot_at=excluded.snapshot_at,"
+                " profile=excluded.profile, summary=excluded.summary, dialogs=excluded.dialogs,"
+                " stored_at=excluded.stored_at, content_hash=excluded.content_hash, bytes=excluded.bytes",
+                (dev, elder, snap_at, profile_json, summary, dialogs_json, stored_at, digest, size))
+        conn.commit()
+
+    handler.json(200, {"stored_at": stored_at, "device_id": dev, "dialogs": len(clean),
+                       "bytes": size, "unchanged": unchanged})
+    return True
+
+
+# 函数 _companion_read：GET 读快照（给家属看板），不带 device_id 时列设备
+def _companion_read(handler, query, user, elder):
+    dev = _companion_device(query.get("device_id"))
+    # 家属令牌没有 paired_elder，默认 elder 会落成 "u-family"，
+    # 列表就永远是空的 —— 所以允许显式 ?user_id=，并用 can_view 判权限。
+    want = str(query.get("user_id") or "").strip()
+    if want:
+        if not S.can_view(user, want):
+            handler.json(403, {"error": "没有权限查看该老人的陪伴记录"})
+            return True
+        elder = want
+    with S.connect() as conn:
+        ensure_tables(conn)
+        if not dev:
+            rows = conn.execute(
+                "SELECT device_id, snapshot_at, stored_at, summary, bytes FROM companion_snapshots"
+                " WHERE user_id=? ORDER BY stored_at DESC", (elder,)).fetchall()
+            items = [{"device_id": r["device_id"], "snapshot_at": r["snapshot_at"],
+                      "stored_at": r["stored_at"], "summary": r["summary"], "bytes": r["bytes"]}
+                     for r in rows]
+            handler.json(200, {"items": items, "count": len(items)})
+            return True
+        row = conn.execute("SELECT * FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
+    # 别人的设备一律 404，不暴露"存在但没权限"
+    if not row or not S.can_view(user, row["user_id"]):
+        handler.json(404, {"error": {"code": "not_found", "message": "这台设备还没上传过陪伴记录", "retryable": False}})
+        return True
+    try:
+        profile = json.loads(row["profile"] or "{}")
+    except ValueError:
+        profile = {}
+    try:
+        dialogs = json.loads(row["dialogs"] or "[]")
+    except ValueError:
+        dialogs = []
+    handler.json(200, {
+        "device_id": row["device_id"],
+        "elder_id": row["user_id"],
+        "snapshot_at": row["snapshot_at"],
+        "stored_at": row["stored_at"],
+        "profile": profile,
+        "summary": row["summary"],
+        "dialogs": dialogs,
+        "count": len(dialogs),
+        "bytes": row["bytes"],
+    })
     return True
