@@ -121,14 +121,29 @@ def check_syntax():
                     bad.append(os.path.relpath(p, ROOT))
     record("Python 语法", not bad, "；".join(bad[:3]))
 
-    bash = shutil.which("bash")
-    if not bash and os.name == "nt":
-        for cand in (r"C:\Program Files\Git\bin\bash.exe",
-                     r"C:\Program Files (x86)\Git\bin\bash.exe",
-                     r"C:\msys64\usr\bin\bash.exe"):
-            if os.path.exists(cand):
-                bash = cand
-                break
+    # 装了 Docker Desktop 之后 Windows 会多一个 bash 垫片
+    # （%LOCALAPPDATA%\Microsoft\WindowsApps\bash.exe → wsl.exe），
+    # shutil.which 会优先拿到它；没装发行版时它连 "bash -n" 都跑不起来，
+    # 会把所有 .sh 误判成语法错。所以先探一次"能不能用"，再决定用哪个。
+    bash = None
+    cands = []
+    if os.name == "nt":
+        cands = [r"C:\Program Files\Git\bin\bash.exe",
+                 r"C:\Program Files (x86)\Git\bin\bash.exe",
+                 r"C:\msys64\usr\bin\bash.exe"]
+    found = shutil.which("bash")
+    if found and found not in cands:
+        cands.append(found)
+    for cand in cands:
+        if not os.path.exists(cand):
+            continue
+        try:
+            probe = subprocess.run([cand, "-c", "exit 0"], capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0:
+            bash = cand
+            break
     if not bash:
         record("Shell 语法", True, "未找到 bash，跳过")
         return
