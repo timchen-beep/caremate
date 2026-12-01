@@ -9,7 +9,7 @@ services:
     container_name: caremate
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${CAREMATE_PORT:-8000}:8000"
     environment:
       CAREMATE_DB: /data/caremate.db
       CAREMATE_TZ: Asia/Shanghai
