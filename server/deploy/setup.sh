@@ -49,6 +49,9 @@ lines = [
     "CAREMATE_FAMILY_TOKEN=" + secrets.token_urlsafe(24),
     "CAREMATE_COMMUNITY_TOKEN=" + secrets.token_urlsafe(24),
     "CAREMATE_PAIR_CODE=" + "".join(secrets.choice("0123456789") for _ in range(6)),
+    "# 角色卡 CL1：调度与状态判定永远在手机端，云端只是副本 + 通知通道。",
+    "# 所以云端默认关掉服务端调度器；要让网页 /app 也演示三级升级，改成 1 再重启。",
+    "CAREMATE_SCHEDULER=0",
 ]
 open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print("   已生成 " + path)
