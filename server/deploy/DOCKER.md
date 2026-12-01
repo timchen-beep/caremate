@@ -54,3 +54,27 @@ docker compose logs -f caremate        # 看到「自检」那行就成了
 - 容器里**没有** `bridge.py` 的 MQTT 连接（那是另一种跑法），硬件联调仍在宿主机跑 `bridge.py`，
   或者另起一个容器执行 `python bridge.py --host <broker> --api http://caremate:8000`。
 - 不要在同一个数据库上同时跑容器版和 systemd 版：两个调度循环会互相抢 SQLite 写锁。
+
+## 没有 Docker 的机器上，这条兜底验证到了哪一步
+
+2026-12-01 在没有 Docker / 没有 WSL 的开发机上做的等价验证（**不等于跑过容器**，只覆盖能覆盖的部分）：
+
+| 验证项 | 怎么做的 | 结果 |
+|---|---|---|
+| `--host 0.0.0.0` 真的对外 | 用 `python server.py --host 0.0.0.0 --port 8555` 起，再从另一进程连 | `/api/v1/health`、四页面、`/v1/state` 全 200 |
+| `CAREMATE_DB=/data/...` 目录不存在时能自愈 | 故意给一个不存在的嵌套目录 `...\data\caremate.db` | 服务起得来，`connect()` 自动建目录（以前只会报 `unable to open database file`） |
+| HEALTHCHECK 那条命令本身可用 | 原样跑 `python -c "...urlopen('http://127.0.0.1:8000/api/v1/health')..."` | 退出码 0 |
+| 容器里没有 `.env` 也不崩 | `CAREMATE_SKIP_ENV=1` + 不传任何令牌 | 回退到演示令牌，服务正常 |
+
+**没验到的**（必须真 Docker）：镜像构建能否成功（`apt-get` 装 tzdata、`COPY --chown`、非 root 用户权限）、卷挂在 `/data` 上时的读写与 WAL 兼容、`docker compose` 的变量替换、容器内信号处理（`docker stop` 能不能优雅退出）。
+
+拿到一台有 Docker 的机器后，照 §2 跑完三条命令 + 下面这份清单即可：
+
+```bash
+docker compose up -d --build
+docker compose ps                 # STATUS 应为 healthy
+curl -s http://127.0.0.1:8000/api/v1/health
+docker compose logs --tail 20
+docker compose down
+```
+
