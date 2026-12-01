@@ -130,6 +130,18 @@ python3 server.py --port 8000
 # 浏览器打开 http://127.0.0.1:8000/dashboard
 ```
 
+不想装 Python，或者要在没 systemd 的机器上跑，用容器（实测可用，比 systemd 少一层旧进程残留的坑）：
+
+```bash
+cd server/deploy
+CAREMATE_PORT=8001 docker compose up -d --build   # 8001：本机 8000 常被开机自启的实例占着
+docker compose ps                                 # 等 STATUS 变成 healthy
+# 浏览器打开 http://127.0.0.1:8001/dashboard
+```
+
+> 国内 `docker.io` 常连不上：先 `docker pull docker.m.daocloud.io/library/python:3.12-slim`
+> 再 `docker tag … python:3.12-slim`，然后本地构建。详见 `server/deploy/DOCKER.md`。
+
 | 页面 | 地址 | 用途 |
 |---|---|---|
 | 首页 | `/` | 入口与健康检查 |
@@ -215,7 +227,9 @@ CAREMATE_OFFLINE=1 ./build/appCareMate     # 只看离线演示
 3. Flutter 验证版能出签名 APK，但**未在真机安装验证**。
 4. MQTT 桥与 ESP32 固件已写，**未连真实 broker / 未烧录**。
 5. 刷机与系统改造脚本**未在真机执行**。
-6. 部署脚本未在真实服务器跑过。
+6. 云主机部署（systemd + setup.sh）已在华为云 Ubuntu 22.04 上跑通；本地 Docker 兜底也已实测
+   （构建、healthy、卷持久化、`docker stop` 0.6 秒优雅退出）。**没做**的是：云上 HTTPS（要域名+备案）、
+   异地备份、真 JWT（`CAREMATE_JWT_SECRET` 目前只是开关）、Qt 与官方客户端的编译。
 
 ## License
 
