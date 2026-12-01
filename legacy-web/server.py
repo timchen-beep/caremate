@@ -1864,9 +1864,16 @@ class Handler(BaseHTTPRequestHandler):
 
     # 函数 log_message：访问日志：方法、路径、耗时
     def log_message(self, fmt, *args):
+        # 角色卡 CL1 W3：陪伴记录属于敏感数据，不打进访问日志。
+        # 这里只做一件事：把 query 里的 token / device_id 打码（路径与状态码照常记录，
+        # 否则排错时看不出是哪个请求），对话原文本来就不进日志。
         if os.environ.get("CAREMATE_QUIET"):
             return
-        print("[%s] %s" % (time.strftime("%H:%M:%S"), fmt % args))
+        line = fmt % args
+        for key in ("token", "device_id", "pairing_code", "pair_code", "code"):
+            line = re.sub(r"(?<![A-Za-z0-9_])(%s)=([^&\s\"]+)" % key,
+                          lambda m: m.group(1) + "=***", line)
+        print("[%s] %s" % (time.strftime("%H:%M:%S"), line))
 
     # 函数 send_body：统一响应输出：CORS 头、内容类型、长度
     def send_body(self, code, body, ctype="application/json; charset=utf-8"):
