@@ -82,6 +82,21 @@
   tr.sos-row{background:#f9e3e5 !important;outline:2px solid #7e1b22}
   @keyframes flashTitle{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}
   .flashing{animation:flashTitle 1s ease-in-out 3}
+  /* ---- 陪伴页：对话气泡 + 情绪标签（第二阶段计划 CL2 W3：让家属看到完整对话原文） ---- */
+  .moodline{font-size:14px;margin:10px 0;color:var(--soft)}
+  .mood{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:700;font-size:13px}
+  .mood.happy{background:#e6f6ea;color:#1c7a3c}
+  .mood.plain{background:#eef2f8;color:#3b4a63}
+  .mood.low{background:#fdf0e6;color:#a2570f}
+  .summarybox{font-size:15px;line-height:1.8;background:#f7f9fc;border:1px solid #e6ecf5;
+              border-radius:12px;padding:14px 16px;white-space:pre-wrap}
+  .dayhead{font-weight:700;margin:16px 0 8px;font-size:14px;color:#1f2a44}
+  .dayhead .sub{margin-left:6px}
+  .bub{max-width:74%;margin:8px 0;padding:10px 14px;border-radius:14px;font-size:15px;line-height:1.65}
+  .bub.elder{margin-left:auto;background:#e8f0fe;border:1px solid #cfdcf5}
+  .bub.agent{background:#f4f6fa;border:1px solid #e2e7f0}
+  .bub .who{font-size:12px;color:var(--soft);margin-bottom:2px}
+  .bub .ts{font-size:11.5px;color:var(--soft);text-align:right;margin-top:4px}
   @media (max-width:900px){.cards{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
@@ -225,26 +240,25 @@
     </div>
   </div>
 
-  <!-- 陪伴（第二阶段计划 §3.5：手机端把陪伴记录全量传上来，家属在这里看原文） -->
+  <!-- 陪伴（第二阶段计划 §3.5：手机端把陪伴记录全量传上来，家属在这里看原文）
+       CL2 W1：摘要置顶 + 按日期分组的对话气泡；W3：加情绪标签。原文属敏感内容，不给公开链接。 -->
   <div id="v-companion" class="hide">
     <div class="panel">
-      <h2>陪伴摘要 <span class="sub" id="compMeta"></span></h2>
+      <h2>今天的陪伴 <span class="sub" id="compMeta"></span></h2>
       <div class="inline" style="margin-bottom:10px">
         <label>设备 <select id="compDev"></select></label>
         <button class="btn line" id="compReload" type="button">重新读取</button>
       </div>
       <div class="msg" id="compMsg"></div>
-      <div class="hint" id="compSummary" style="font-size:15px;line-height:1.7"></div>
+      <div class="moodline" id="compMood"></div>
+      <div id="compSummary" class="summarybox"></div>
       <div class="kv" id="compProfile" style="margin-top:10px"></div>
-      <div class="hint">这里只显示手机端最近一次上传的内容（按设备全量覆盖）。上传周期在老人端「我的」里调；
-        断网期间的数据会在联网后补传，不会覆盖成空。</div>
+      <div class="hint">只显示手机端最近一次上传的内容（按设备全量覆盖）。上传周期在老人端「我的」里调；
+        断网期间的数据会在联网后补传，不会覆盖成空。对话原文属敏感内容，本页需要令牌才能看，没有公开链接。</div>
     </div>
     <div class="panel">
       <h2>对话原文 <span class="sub" id="compCount"></span></h2>
-      <table>
-        <thead><tr><th style="width:120px">时间</th><th style="width:80px">说话人</th><th>内容</th></tr></thead>
-        <tbody id="compRows"><tr><td colspan="3">加载中…</td></tr></tbody>
-      </table>
+      <div id="compDays"><div class="hint">加载中…</div></div>
     </div>
   </div>
 
@@ -541,8 +555,46 @@ function fmtTs(ts) {
     " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
 
-// 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）——摘要在上面，对话原文在下面。
-// 手机端按设备全量覆盖上传，所以这里只展示「最近一次」，不做时间轴。
+// 函数 fmtClock：只要时分，气泡右下角用
+function fmtClock(ts) {
+  const s = fmtTs(ts);
+  return s === "—" ? s : s.slice(11);
+}
+
+// 函数 fmtDay：日期头，写成「11月30日 周日」
+function fmtDay(day) {
+  const d = new Date(day + "T00:00:00");
+  if (isNaN(d.getTime())) return day;
+  const wd = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
+  return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + wd;
+}
+
+// 函数 moodOf：情绪标签（计划写的是「先用摘要里的简单标签：开心 / 平常 / 低落」，不新开接口）
+// 优先用快照 profile.mood（手机端愿意传就传），否则从摘要里认关键词；都没有就当"平常"
+function moodOf(one) {
+  const raw = String((one.profile || {}).mood || "").trim();
+  const txt = raw || String(one.summary || "");
+  if (/开心|高兴|愉快|喜欢|笑|不错/.test(txt)) return { cls: "happy", label: "开心" };
+  if (/低落|难过|伤心|不想|累|孤独|没精神|闷/.test(txt)) return { cls: "low", label: "低落" };
+  return { cls: "plain", label: "平常" };
+}
+
+// 函数 groupByDay：把对话按「本地日期」分组，返回新的一天在前
+function groupByDay(ds) {
+  const map = new Map();
+  ds.forEach((d) => {
+    const full = fmtTs(d.ts);
+    const day = full === "—" ? "未知日期" : full.slice(0, 10);
+    if (!map.has(day)) map.set(day, []);
+    map.get(day).push(d);
+  });
+  return Array.from(map.entries())
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([day, items]) => ({ day: day, items: items.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0)) }));
+}
+
+// 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）
+// 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上）
 let compDevice = "";
 async function renderCompanion() {
   if (!tok()) return;
@@ -557,25 +609,44 @@ async function renderCompanion() {
       $("compMeta").textContent = "";
       $("compCount").textContent = "";
       $("compProfile").innerHTML = "";
+      $("compMood").innerHTML = "";
       $("compSummary").textContent = "这台手机还没上传过陪伴记录：老人端「我的」里点一次「上传陪伴记录」就会出现在这里。";
-      $("compRows").innerHTML = '<tr><td colspan="3">还没有对话</td></tr>';
+      $("compDays").innerHTML = '<div class="hint">还没有对话</div>';
       return;
     }
     if (keep && items.some((it) => it.device_id === keep)) sel.value = keep;
     const dev = sel.value || items[0].device_id;
     compDevice = dev;
     const one = await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev));
+
     $("compMeta").textContent = "最后上传 " + (one.stored_at || "—") + " · " + (one.bytes || 0) + " 字节";
+    const mood = moodOf(one);
+    $("compMood").innerHTML = '情绪标签 <span class="mood ' + mood.cls + '">' + esc(mood.label) +
+      '</span> <span style="color:var(--soft)">（先用摘要里的简单标签，手机端传 profile.mood 更准）</span>';
     $("compSummary").textContent = one.summary || "（这次没有摘要）";
+
     const prof = one.profile || {};
     $("compProfile").innerHTML = Object.keys(prof).map((k) =>
       '<div class="k">' + esc(k) + '</div><div>' + esc(prof[k]) + "</div>").join("");
+
     const ds = one.dialogs || [];
-    $("compCount").textContent = ds.length ? "共 " + ds.length + " 句" : "";
-    $("compRows").innerHTML = ds.length ? ds.map((d) =>
-      "<tr><td>" + esc(fmtTs(d.ts)) + "</td><td>" + (d.role === "elder" ? "老人" : "伴伴") +
-      "</td><td>" + esc(d.text) + "</td></tr>").join("")
-      : '<tr><td colspan="3">这次没有对话</td></tr>';
+    const days = groupByDay(ds);
+    $("compCount").textContent = ds.length
+      ? "共 " + ds.length + " 句 · " + days.length + " 天" : "";
+    $("compDays").innerHTML = days.length ? days.map((g, gi) => {
+      const head = '<div class="dayhead">' + esc(fmtDay(g.day)) +
+        '<span class="sub">' + g.items.length + " 句</span></div>";
+      // 当天摘要：只有最新一天有（快照是"最近一次"全量覆盖，历史摘要要等手机端按天传）
+      const sum = (gi === 0 && one.summary)
+        ? '<div class="summarybox" style="margin:6px 0 10px;font-size:14px">' + esc(one.summary) + "</div>" : "";
+      const bubs = g.items.map((d) => {
+        const who = d.role === "elder" ? "老人" : "伴伴";
+        const cls = d.role === "elder" ? "elder" : "agent";
+        return '<div class="bub ' + cls + '"><div class="who">' + esc(who) + "</div><div>" +
+          esc(d.text) + '</div><div class="ts">' + esc(fmtClock(d.ts)) + "</div></div>";
+      }).join("");
+      return head + sum + bubs;
+    }).join("") : '<div class="hint">这次没有对话</div>';
     msg($("compMsg"), "", "");
   } catch (e) {
     msg($("compMsg"), "读取失败：" + e.message, "bad");
@@ -626,7 +697,7 @@ async function renderCloud() {
 // 为什么要有：清空令牌或令牌失效后，旧数据继续留在页面上就等于冒充最新数据
 function clearAll() {
   state = { overview: null };
-  ["todayRows", "planRows", "recRows", "alarmRows", "alertRows", "compRows", "compProfile"].forEach((id) => { $(id).innerHTML = ""; });
+  ["todayRows", "planRows", "recRows", "alarmRows", "alertRows", "compDays", "compProfile", "compMood"].forEach((id) => { $(id).innerHTML = ""; });
   ["kTotal", "kDone", "kMiss", "kRate", "kStreak", "kAlarm"].forEach((id) => { $(id).textContent = "—"; });
   ["todaySub", "planCount", "recCount", "alarmCount", "alertSub", "statsSub",
    "compMeta", "compCount", "compSummary"].forEach((id) => { $(id).textContent = ""; });
