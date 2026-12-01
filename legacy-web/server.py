@@ -443,6 +443,11 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
 # 函数 connect：打开 SQLite 连接：WAL、忙等超时、行工厂
 def connect():
+    # 容器里 CAREMATE_DB=/data/caremate.db，卷没挂上或换了目录时 sqlite 只会报
+    # "unable to open database file"，看不出是目录不存在，所以这里先补目录
+    _dir = os.path.dirname(os.path.abspath(DB_PATH))
+    if _dir and not os.path.isdir(_dir):
+        os.makedirs(_dir, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
