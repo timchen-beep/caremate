@@ -23,6 +23,7 @@ import v1_adapter
 import os
 import re
 import secrets
+import signal
 import shutil
 import sqlite3
 import threading
@@ -2782,6 +2783,19 @@ def main():
     print("令牌：老人 %s / 家属 %s / 社区 %s（配对码 %s）"
       % (CONFIG["elder_token"], CONFIG["family_token"],
          CONFIG["community_token"], CONFIG["pair_code"]))
+    def _on_term(signum, frame):
+        # docker stop / systemctl stop 发的是 SIGTERM；容器里我们是 PID 1，
+        # PID 1 对默认信号处置免疫，不接这个信号就只能等 10 秒被 SIGKILL（退出码 137）。
+        print("\n收到退出信号 %d，正在收尾…" % signum)
+        stop_evt.set()
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+    for _sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(_sig, _on_term)
+        except (ValueError, OSError):
+            pass
+
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
