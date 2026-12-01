@@ -626,8 +626,13 @@ async function renderCompanion() {
     $("compSummary").textContent = one.summary || "（这次没有摘要）";
 
     const prof = one.profile || {};
-    $("compProfile").innerHTML = Object.keys(prof).map((k) =>
-      '<div class="k">' + esc(k) + '</div><div>' + esc(prof[k]) + "</div>").join("");
+    const PROF_LABEL = { name: "姓名", age: "年龄", mood: "情绪", likes: "喜好", notes: "备注",
+                         tags: "标签", phone: "电话", address: "住址" };
+    const profKeys = Object.keys(prof).filter((k) => prof[k] !== "" && prof[k] !== null && prof[k] !== undefined);
+    $("compProfile").innerHTML = profKeys.map((k) => {
+      const v = Array.isArray(prof[k]) ? prof[k].join("、") : prof[k];
+      return '<div class="k">' + esc(PROF_LABEL[k] || k) + '</div><div>' + esc(v) + "</div>";
+    }).join("");
 
     const ds = one.dialogs || [];
     const days = groupByDay(ds);
@@ -637,8 +642,7 @@ async function renderCompanion() {
       const head = '<div class="dayhead">' + esc(fmtDay(g.day)) +
         '<span class="sub">' + g.items.length + " 句</span></div>";
       // 当天摘要：只有最新一天有（快照是"最近一次"全量覆盖，历史摘要要等手机端按天传）
-      const sum = (gi === 0 && one.summary)
-        ? '<div class="summarybox" style="margin:6px 0 10px;font-size:14px">' + esc(one.summary) + "</div>" : "";
+      const sum = "";   // 摘要只在顶部那块显示；再插一份就重复了（CL2 原型：当天摘要置顶）
       const bubs = g.items.map((d) => {
         const who = d.role === "elder" ? "老人" : "伴伴";
         const cls = d.role === "elder" ? "elder" : "agent";
