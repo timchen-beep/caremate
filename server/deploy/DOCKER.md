@@ -55,26 +55,38 @@ docker compose logs -f caremate        # 看到「自检」那行就成了
   或者另起一个容器执行 `python bridge.py --host <broker> --api http://caremate:8000`。
 - 不要在同一个数据库上同时跑容器版和 systemd 版：两个调度循环会互相抢 SQLite 写锁。
 
-## 没有 Docker 的机器上，这条兜底验证到了哪一步
+## 实测记录（2026-12-01，真 Docker，Windows + WSL2）
 
-2026-12-01 在没有 Docker / 没有 WSL 的开发机上做的等价验证（**不等于跑过容器**，只覆盖能覆盖的部分）：
+环境：Docker Desktop `4.101.0.247714` / 引擎 `29.10.1` / compose `v5.8.1`，`python:3.12-slim` 基础镜像。
 
-| 验证项 | 怎么做的 | 结果 |
+| 验收项 | 命令 | 结果 |
 |---|---|---|
-| `--host 0.0.0.0` 真的对外 | 用 `python server.py --host 0.0.0.0 --port 8555` 起，再从另一进程连 | `/api/v1/health`、四页面、`/v1/state` 全 200 |
-| `CAREMATE_DB=/data/...` 目录不存在时能自愈 | 故意给一个不存在的嵌套目录 `...\data\caremate.db` | 服务起得来，`connect()` 自动建目录（以前只会报 `unable to open database file`） |
-| HEALTHCHECK 那条命令本身可用 | 原样跑 `python -c "...urlopen('http://127.0.0.1:8000/api/v1/health')..."` | 退出码 0 |
-| 容器里没有 `.env` 也不崩 | `CAREMATE_SKIP_ENV=1` + 不传任何令牌 | 回退到演示令牌，服务正常 |
+| 镜像构建 | `docker compose build` | ✅ `caremate/server:1.0.2`，178 MB；`apt-get install tzdata` 通过，`useradd` 只有一条 uid>999 的提示 |
+| 起容器 | `CAREMATE_PORT=8001 docker compose up -d` | ✅ `Up (healthy)`，`0.0.0.0:8001->8000/tcp` |
+| HEALTHCHECK | 容器内 `urlopen('/api/v1/health')` | ✅ healthy（compose ps 显示 healthy，不是自己骗自己） |
+| 四页面 | `/dashboard` `/app` `/kiosk` `/` | ✅ 200，53095 / 30793 / 7192 / 3747 字节 |
+| 手机族接口 | `/v1/hello` `/v1/state?since=0` | ✅ 200，version 1.0.2 |
+| 非 root 运行 | `docker exec caremate python -c "print(os.getuid())"` | ✅ `10001`，`CAREMATE_DB=/data/caremate.db` |
+| 卷持久化 | 建数据 → `docker stop` → `docker start` | ✅ 事件仍在，health 200 |
+| 优雅退出 | `docker stop caremate` | ✅ **0.6 秒**退出，`ExitCode=0`，日志打印「收到退出信号 15，正在收尾…」 |
+| 清库 | `docker exec caremate python server.py --reset-data --yes` | ✅ 六张业务表清零，事件表只留 `data_reset` |
 
-**没验到的**（必须真 Docker）：镜像构建能否成功（`apt-get` 装 tzdata、`COPY --chown`、非 root 用户权限）、卷挂在 `/data` 上时的读写与 WAL 兼容、`docker compose` 的变量替换、容器内信号处理（`docker stop` 能不能优雅退出）。
+### 两个坑（都已在代码/文档里处理）
 
-拿到一台有 Docker 的机器后，照 §2 跑完三条命令 + 下面这份清单即可：
+1. **`docker stop` 原来会超时被 SIGKILL（退出码 137）**：容器里 python 是 PID 1，而 PID 1 对默认信号处置免疫，
+   不装处理器就只能在 10 秒后被强杀。现在 `server.py` 装了 `SIGTERM`/`SIGINT` 处理器，走 `srv.shutdown()`，
+   实测 0.6 秒干净退出 —— 这条对「云端 systemd 重启」同样有效。
+2. **国内拉不到 `docker.io`**：`auth.docker.io` 超时。做法是先从一个可达的镜像站拉基础镜像再打回标准名：
 
-```bash
-docker compose up -d --build
-docker compose ps                 # STATUS 应为 healthy
-curl -s http://127.0.0.1:8000/api/v1/health
-docker compose logs --tail 20
-docker compose down
-```
+   ```bash
+   docker pull docker.m.daocloud.io/library/python:3.12-slim
+   docker tag  docker.m.daocloud.io/library/python:3.12-slim python:3.12-slim
+   docker compose build     # 本地已有基础镜像，不再联网
+   ```
+
+   镜像站用 `docker.m.daocloud.io` / `docker.1ms.run` / `hub.rat.dev` 都行，实测前两个可用（`/v2/` 回 401 属正常）。
+
+3. **本机端口冲突**：本机若已有 `server.py` 占着 8000（开机自启的 VBS 就是），容器映射会拿不到流量 ——
+   `docker compose ps` 照样显示 healthy（healthcheck 在容器内部跑），但你在宿主上访问 8000 连到的还是老进程。
+   所以端口改成可配：`CAREMATE_PORT=8001 docker compose up -d`。
 
