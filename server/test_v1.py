@@ -2,7 +2,7 @@
 # 作用：颐伴手机端（Qt/QML）v1.1 契约验收：7 个 /v1/* 接口 + 4 份 fixtures 形状 + 端上 ID 公式 + 批量拒收 + 手机端 fire/呼救两种真实动作 + 看板改删计划的增量同步 + 记录幂等/撤销
 """端上契约验收（对齐 fspro7967/yiban_android_app 的 docs/fixtures/*.json）。
 
-24 项：
+27 项：
 1. 形状：GET /v1/state 的 occurrence 字段（与 state_since.json 逐键比对）
 2. 形状：GET /v1/plans 的 plan 字段（与 plans_since.json 逐键比对）
 3. 游标：同一次变化的第二次拉取返回空（增量语义）
@@ -27,6 +27,9 @@
 22. 陪伴快照撤回：DELETE 后本人 200、家属再读 404
 23. 能力协商：GET /v1/hello 回版本 + 动作表 + features（端上先问一句再决定怎么同步）
 24. 呼救去重：60 秒内连按两次只报一条 sos（两条上报路径不会各打一遍）
+25. 会话续期：POST /v1/pair/refresh 把配对令牌的 expires_at 往后推，令牌本身不变
+26. 固定令牌不续期：拿 app-elder-001 去续 → 400 not_a_session（它本来就不会过期）
+27. 统一错误体：无效令牌 401 也带 code + retryable，端上不必猜字符串
 """
 
 import json
@@ -333,6 +336,23 @@ def main():
     ok_dedupe = st_a2 == 200 and a2.get("duplicate") is True and sos_n == 1
     check("呼救 60 秒内只报一条（第二次 duplicate）", ok_dedupe,
           "第二次 duplicate=%s sos 条数=%d" % (a2.get("duplicate"), sos_n))
+
+    # ㉕ 会话续期：手机端配对一次 30 天，到期前不续就只能上门重配；固定令牌不该被"续"。
+    st_rf, rf = call("/v1/pair/refresh", token=pair.get("token", ""), data={"days": 45})
+    ok_rf = (st_rf == 200 and rf.get("token") == pair.get("token")
+             and bool(rf.get("expires_at")) and int(rf.get("days") or 0) == 45)
+    check("POST /v1/pair/refresh 会话续期", ok_rf,
+          "status=%s expires=%s" % (st_rf, rf.get("expires_at")))
+    st_rf2, rf2 = call("/v1/pair/refresh", token=ELDER, data={"days": 7})
+    ok_rf2 = st_rf2 == 400 and rf2.get("code") == "not_a_session"
+    check("固定令牌不能续期（400 not_a_session）", ok_rf2,
+          "status=%s code=%s" % (st_rf2, rf2.get("code")))
+
+    # ㉖ 统一错误体：401 不只给一句中文，还带 code/retryable，端上按 code 处理
+    st_bad, bad = call("/v1/state", token="not-a-real-token")
+    ok_bad = st_bad == 401 and bad.get("code") == "auth" and "retryable" in bad
+    check("401 统一错误体（code + retryable）", ok_bad,
+          "status=%s code=%s retryable=%s" % (st_bad, bad.get("code"), bad.get("retryable")))
 
     width = max(len(r[0]) for r in RESULTS)
     print("=" * 70)
