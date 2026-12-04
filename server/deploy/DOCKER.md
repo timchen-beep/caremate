@@ -90,3 +90,17 @@ docker compose logs -f caremate        # 看到「自检」那行就成了
    `docker compose ps` 照样显示 healthy（healthcheck 在容器内部跑），但你在宿主上访问 8000 连到的还是老进程。
    所以端口改成可配：`CAREMATE_PORT=8001 docker compose up -d`。
 
+## HTTPS（可选）
+
+容器里也能直接跑 https，不用另起 Nginx：
+
+```bash
+mkdir -p tls                       # 把 cert.pem / key.pem 放进去（怎么拿见 docs/云部署.md §13）
+# docker-compose.yml 里已留好注释，取消那两行注释（command 与 - ./tls:/tls:ro）即可
+docker compose up -d --build
+curl -sk https://127.0.0.1:8000/api/v1/health
+```
+
+注意：容器内 healthcheck 用的是 http，开了 TLS 之后要把 compose 里的 healthcheck 地址改成
+`https://` 并加 `ssl._create_unverified_context()`，否则会一直 unhealthy。
+本机只在裸 python 进程上实测过 TLS（自签证书，health 200、看板正常），容器 + TLS 这条组合没实测。
