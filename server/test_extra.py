@@ -149,6 +149,27 @@ else:
 
 print("=" * 74)
 print("本轮新增能力冒烟")
+if db:
+    import sqlite3 as _s
+    try:
+        _c = _s.connect(db)
+        _c.execute("INSERT INTO occurrences (id,plan_id,user_id,slot_local,due_at,state,created_at,"
+                   "notified_at,updated_at) VALUES ('orphan-reg-1','p-gone','u-elder','2026-12-04 09:00',"
+                   "'2026-12-04T01:00:00Z','pending','2026-12-04T00:00:00Z','','2026-12-04T00:00:00Z')")
+        _c.commit(); _c.close()
+        _env = dict(os.environ, CAREMATE_DB=db, CAREMATE_SKIP_ENV="1", PYTHONIOENCODING="utf-8")
+        _r = subprocess.run([sys.executable, "server.py", "--prune-orphans"], cwd=BASE, env=_env,
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        _c = _s.connect(db)
+        _left = _c.execute("SELECT COUNT(*) FROM occurrences WHERE id='orphan-reg-1'").fetchone()[0]
+        _c.close()
+        check("孤儿实例清理 --prune-orphans", _r.returncode == 0 and _left == 0,
+              "计划已不存在的实例被删掉（剩 %d 条）" % _left)
+    except Exception as _e:
+        check("孤儿实例清理 --prune-orphans", False, "异常：%s" % _e)
+else:
+    check("孤儿实例清理 --prune-orphans", True, "跳过：没找到数据库")
+
 print("=" * 74)
 for name, ok, detail in OUT:
     print("%-28s | %s | %s" % (name, "PASS" if ok else "FAIL", detail))
