@@ -36,6 +36,7 @@ HTTP 契约（`docs/端上接口规范_v1.1.md` §8，形状见 `docs/fixtures/*
 """
 
 import hashlib
+import time
 import urllib.parse
 import json
 import sqlite3
@@ -271,8 +272,8 @@ def handle_get(handler, path, query):
         return False
     user = handler.me()
     if not user:
-        handler.json(401, {"error": "auth", "detail": "令牌无效"})
-        return True
+        # 统一错误体：老端读 error 字符串，新端看 code/retryable，两个都在
+        return _err(handler, 401, "auth", "令牌无效或已过期", retryable=False)
     elder = user.get("paired_elder") or user["id"]
     try:
         since = int(query.get("since") or 0)
@@ -364,8 +365,7 @@ def handle_get(handler, path, query):
     if path == "/v1/companion/snapshot":
         return _companion_read(handler, query, user, elder)
 
-    handler.json(404, {"error": "bad_request", "detail": "no route: %s" % path})
-    return True
+    return _err(handler, 404, "bad_request", "没有这个接口：%s" % path, retryable=False)
 
 
 # ================================================================ 入口：POST / PATCH / DELETE
@@ -379,11 +379,20 @@ def handle_body(handler, path, body, method):
         return _pair(handler, body)
     user = handler.me()
     if not user:
-        handler.json(401, {"error": "auth", "detail": "令牌无效"})
-        return True
+        # 统一错误体：老端读 error 字符串，新端看 code/retryable，两个都在
+        return _err(handler, 401, "auth", "令牌无效或已过期", retryable=False)
     elder = user.get("paired_elder") or user["id"]
 
+    if path == "/v1/pair/refresh" and method == "POST":
+        return _pair_refresh(handler, body)
+
     if path == "/v1/events" and method == "POST":
+        limit = int(S.CONFIG.get("event_rate") or 300)
+        allowed, wait = _events_allowed(handler, limit)
+        if not allowed:
+            return _err(handler, 429, "too_many_events",
+                        "每分钟最多 %d 条，%d 秒后再试（端上应退避，不要立刻重发）" % (limit, wait),
+                        retryable=True)
         return _events(handler, body, elder)
 
     if path == "/v1/alarm" and method == "POST":
@@ -404,8 +413,44 @@ def handle_body(handler, path, body, method):
     if path == "/v1/companion/snapshot":
         return _companion_write(handler, body, elder, method)
 
-    handler.json(404, {"error": "bad_request", "detail": "no route: %s" % path})
+    return _err(handler, 404, "bad_request", "没有这个接口：%s" % path, retryable=False)
+
+
+# 函数 _err：统一的 /v1 错误体——保留原来的 error 字符串（老端按字符串判），
+# 同时补 code / retryable，让新端能只看这两个字段决定"删掉还是重试"。
+def _err(handler, status, code, detail="", retryable=False):
+    handler.json(status, {"error": code, "code": code,
+                          "detail": detail or code, "retryable": bool(retryable)})
     return True
+
+
+# 函数 _token_of：从请求里取出原样令牌（刷新有效期时要拿它去改 sessions 表）
+def _token_of(handler):
+    auth = handler.headers.get("Authorization") or ""
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token:
+        token = handler.headers.get("X-Token") or ""
+    if not token:
+        token = (urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query).get("token") or [""])[0]
+    return token
+
+
+# 事件上报限速：同一个令牌每分钟最多 CAREMATE_EVENT_RATE 条（默认 300）。
+# 手机端一轮最多发 200 条，正常永远打不到；打到了说明它在死循环重发同一批。
+_EVENT_HITS = {}
+
+
+def _events_allowed(handler, limit):
+    """返回 (allowed, retry_after)。用单调时钟，避免系统改时间后窗口乱掉。"""
+    token = _token_of(handler) or "anonymous"
+    now = time.monotonic()
+    hits = [t for t in _EVENT_HITS.get(token, []) if now - t < 60]
+    if len(hits) >= limit:
+        _EVENT_HITS[token] = hits
+        return False, max(1, int(60 - (now - hits[0])))
+    hits.append(now)
+    _EVENT_HITS[token] = hits
+    return True, 0
 
 
 # 配对尝试限速：同一个来源 IP 10 分钟内最多 10 次，防止 4 位/6 位码被暴力枚举。
@@ -450,6 +495,32 @@ def _pair(handler, body):
         cursor = current_seq(conn)
     handler.json(200, {"token": token, "device_id": device, "cursor": cursor,
                        "elder_id": row["id"], "elder_name": row["name"]})
+    return True
+
+
+# 函数 _pair_refresh：会话滑动续期——旧令牌不变，只把 expires_at 往后推。
+# 没有它的话 30 天一到手机端静默 401，老人不会重新配对，只能人工上门。
+def _pair_refresh(handler, body):
+    token = _token_of(handler)
+    if not token:
+        return _err(handler, 401, "auth", "缺少令牌", retryable=False)
+    try:
+        days = int(body.get("days") or 30)
+    except (TypeError, ValueError):
+        return _err(handler, 400, "bad_request", "days 必须是整数", retryable=False)
+    days = max(1, min(365, days))
+    with S.connect() as conn:
+        ensure_tables(conn)
+        row = conn.execute("SELECT * FROM sessions WHERE token=?", (token,)).fetchone()
+        if not row:
+            # 固定令牌（老人/家属/社区）没有会话记录，续期只对配对令牌有意义
+            return _err(handler, 400, "not_a_session",
+                        "这是固定令牌，不会过期；续期只对配对换来的会话令牌有效",
+                        retryable=False)
+        expires = S.iso(S.utc_now() + timedelta(days=days))
+        conn.execute("UPDATE sessions SET expires_at=? WHERE token=?", (expires, token))
+        conn.commit()
+    handler.json(200, {"token": token, "expires_at": expires, "days": days})
     return True
 
 
