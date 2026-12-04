@@ -169,6 +169,10 @@ docker compose ps                                 # 等 STATUS 变成 healthy
 > `python3 server.py --reset-data --yes` 清空计划/实例/事件/记录/告警/待发队列（账号与令牌保留，
 > 顺手给每位老人补一条 `data_reset` 事件把「久未活动」计时归零；清完手机端要重新配对，游标被清零了），
 > 加 `--seed` 会再放回三条演示计划；不带 `--yes` 只打印提示、退出码 2，防止在云上手滑。
+> 计划删了但实例还在（看板早期硬删遗留的孤儿，会天天刷 missed 告警）：
+> `python3 server.py --prune-orphans` 只删这些实例（启动时也会自动清一次），事件和告警保留。
+> 想直接上 https（不套 Nginx）：`python3 server.py --tls-cert cert.pem --tls-key key.pem`，
+> 端口不变、协议变；证书怎么拿见 `docs/云部署.md` §13。
 
 ## 验收
 
@@ -191,7 +195,7 @@ python tools/verify_all.py --flutter  # 额外跑 flutter analyze
 | `test_v06.py` | 派发延迟/限速/磁盘水位/备份 7 项 |
 | `test_extra.py` | 扩展 7 项 |
 | `test_sync.py` | 端云同步 5 项 |
-| `test_v1.py` | 手机端 v1.1 契约 24 项（含批量拒收、到点 fire、呼救与去重、计划增量、记录撤销与幂等、陪伴快照、能力协商） |
+| `test_v1.py` | 手机端 v1.1 契约 27 项（含批量拒收、会话续期、统一错误体、到点 fire、呼救与去重、计划增量、记录撤销与幂等、陪伴快照、能力协商） |
 | `test_bridge.py` | MQTT 桥：订阅雷达 presence 转 HTTP（假 broker，15 项，含 §3.4 的 home/presence 报文） |
 
 > `test_accept.py` 与 `test_v1.py` 需要**先有服务在跑**；`verify_all.py` 会自己起。
@@ -228,8 +232,9 @@ CAREMATE_OFFLINE=1 ./build/appCareMate     # 只看离线演示
 4. MQTT 桥与 ESP32 固件已写，**未连真实 broker / 未烧录**。
 5. 刷机与系统改造脚本**未在真机执行**。
 6. 云主机部署（systemd + setup.sh）已在华为云 Ubuntu 22.04 上跑通；本地 Docker 兜底也已实测
-   （构建、healthy、卷持久化、`docker stop` 0.6 秒优雅退出）。**没做**的是：云上 HTTPS（要域名+备案）、
-   异地备份、真 JWT（`CAREMATE_JWT_SECRET` 目前只是开关）、Qt 与官方客户端的编译。
+   （构建、healthy、卷持久化、`docker stop` 0.6 秒优雅退出）。服务端自带 TLS 开关，
+   已在本地用自签证书实测 https 下页面与接口正常，**但云上还没配证书**（要域名 + 备案，或用自签先顶上）。
+   仍未做：异地备份、真 JWT（`CAREMATE_JWT_SECRET` 目前只是开关）、Qt 与官方客户端的编译。
 
 ## License
 
