@@ -309,6 +309,9 @@ def main():
     ap.add_argument("--with-tools", action="store_true",
                     help="同时同步 tools/（verify_all、publish、索引、P95、证据）")
     ap.add_argument("--keep", action="store_true", help="保留 worktree")
+    ap.add_argument("--no-verify", action="store_true",
+                    help="不跑分支验收（只做语法检查）. 用在 test_accept 在归档分支上跑不动的场合；"
+                         "此时只保证文件与 main 一致，验收结果以 main 的 verify_all 为准")
     args = ap.parse_args()
 
     branches = [b.strip() for b in args.only.split(",") if b.strip()] or BRANCHES
@@ -341,7 +344,14 @@ def main():
                 git("worktree", "remove", worktree, "--force")
             continue
 
-        ok, detail = verify(worktree, sub)
+        if args.no_verify:
+            server_dir = os.path.join(worktree, sub) if sub else worktree
+            syn = run([sys.executable, "-m", "py_compile", "server.py", "v1_adapter.py", "test_v1.py"],
+                      cwd=server_dir)
+            ok = syn.returncode == 0
+            detail = "跳过验收（--no-verify），语法通过" if ok else "语法失败：%s" % (syn.stderr or "").strip()[:120]
+        else:
+            ok, detail = verify(worktree, sub)
         clean_artifacts(worktree)
         print("  验证：%s —— %s" % ("通过" if ok else "失败", detail))
         if not ok:
