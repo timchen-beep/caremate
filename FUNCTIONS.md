@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（167 个）
+# 函数索引（171 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -127,6 +127,7 @@
 | `server/server.py` | `paused_dt` | plans.paused_until → 本地时区 datetime |
 | `server/server.py` | `pct` | 百分比计算，除零返回 0 |
 | `server/server.py` | `plan_times` | 取计划的提醒时刻列表（已归一成 HH:MM） |
+| `server/server.py` | `prune_orphans` | 删掉"计划已经不存在"的实例（以及它们的同步映射）。 |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
 | `server/server.py` | `raise_alarm` | 生成一条告警：写库 + 入 outbox + 触发通知 |
 | `server/server.py` | `reset_data` | 清空业务数据（账号、绑定、令牌保留），演示库重来不用删文件 |
@@ -148,14 +149,17 @@
 | `server/v1_adapter.py` | `_companion_read` | GET 读快照（给家属看板），不带 device_id 时列设备 |
 | `server/v1_adapter.py` | `_companion_write` | PUT 上传 / DELETE 撤回 |
 | `server/v1_adapter.py` | `_ensure_row_seq` | 取某行序号；没有则分配一个（保证 since=0 时能拿到全量） |
+| `server/v1_adapter.py` | `_err` | 统一的 /v1 错误体——保留原来的 error 字符串（老端按字符串判）， |
 | `server/v1_adapter.py` | `_events` | 上报事件（单条或批量），去重 + 走 transition() |
 | `server/v1_adapter.py` | `_last_event_id` | 该实例最后一条事件的 id（端上用来判重放） |
 | `server/v1_adapter.py` | `_pair` | 6 位配对码 → 令牌（复用 users.bind_code 与 sessions 表） |
+| `server/v1_adapter.py` | `_pair_refresh` | 会话滑动续期——旧令牌不变，只把 expires_at 往后推。 |
 | `server/v1_adapter.py` | `_plan_write` | 计划的 POST / PATCH / DELETE（rule 四种 → 本服务 times/weekdays/rule） |
 | `server/v1_adapter.py` | `_record_write` | 记录的 POST / PATCH（at 毫秒 → occurred_at 墙钟） |
 | `server/v1_adapter.py` | `_resolve_occurrence` | 端上 int64 occurrenceId → 本地 occurrence id |
 | `server/v1_adapter.py` | `_resolve_occurrence` | 端上算的 int64 occurrenceId → 本地 occurrences.id |
 | `server/v1_adapter.py` | `_sos_recent` | 60 秒内已经报过 sos 就不再报。 |
+| `server/v1_adapter.py` | `_token_of` | 从请求里取出原样令牌（刷新有效期时要拿它去改 sessions 表） |
 | `server/v1_adapter.py` | `current_seq` | 当前序号（不递增） |
 | `server/v1_adapter.py` | `ensure_tables` | 建适配层自己的三张表（不动业务表） |
 | `server/v1_adapter.py` | `handle_body` | 处理 /v1/* 的写请求（body 由调用方解析好传入，避免二次读 rfile） |
