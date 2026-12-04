@@ -25,6 +25,7 @@ import re
 import secrets
 import signal
 import shutil
+import ssl
 import sqlite3
 import threading
 import time
@@ -105,6 +106,8 @@ CONFIG = {
     "disk_min_mb": int(os.environ.get("CAREMATE_DISK_MIN_MB", "200")),
     # 配对码限速：每地址每分钟最多 5 次（文档 4.2.7）
     "pair_per_min": int(os.environ.get("CAREMATE_PAIR_PER_MIN", "5")),
+    # 事件上报限速：每令牌每分钟多少条（手机端一轮最多 200 条，正常打不到）
+    "event_rate": int(os.environ.get("CAREMATE_EVENT_RATE", "300")),
 }
 DB_PATH = CONFIG["db"]
 _lock = threading.RLock()
@@ -2721,6 +2724,30 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
 
+# 函数 prune_orphans：删掉"计划已经不存在"的实例（以及它们的同步映射）。
+# 为什么要有：早期看板删计划是硬删（DELETE FROM plans），实例留在库里，调度器每天照样
+# 把它们升级成 missed 并刷告警——云端那 9 条 late_min=691 的重复行就是这么来的。
+def prune_orphans(verbose=True):
+    removed = 0
+    with _lock, connect() as conn:
+        rows = conn.execute("SELECT o.id FROM occurrences o LEFT JOIN plans p ON p.id=o.plan_id"
+                            " WHERE p.id IS NULL").fetchall()
+        ids = [r["id"] for r in rows]
+        for i in range(0, len(ids), 400):
+            chunk = ids[i:i + 400]
+            qs = ",".join("?" * len(chunk))
+            conn.execute("DELETE FROM occurrences WHERE id IN (%s)" % qs, chunk)
+            try:
+                conn.execute("DELETE FROM v1_rowseq WHERE kind='occurrence' AND local_id IN (%s)" % qs, chunk)
+            except sqlite3.OperationalError:
+                pass
+            removed += len(chunk)
+        conn.commit()
+    if verbose:
+        print("孤儿实例清理：删掉 %d 条（计划已不存在的实例）" % removed)
+    return removed
+
+
 # 函数 main：命令行入口：参数解析、启动 HTTP 服务与调度线程
 def main():
     ap = argparse.ArgumentParser()
@@ -2737,6 +2764,11 @@ def main():
                     help="清空业务数据（计划/实例/事件/记录/告警/待发队列），保留账号；必须同时给 --yes")
     ap.add_argument("--seed", action="store_true", help="配合 --reset-data：清完重建三条演示计划")
     ap.add_argument("--yes", action="store_true", help="确认执行破坏性操作（--reset-data 需要）")
+    ap.add_argument("--prune-orphans", action="store_true",
+                    help="删掉计划已不存在的实例（看板硬删计划留下的孤儿），启动时也会自动跑一次")
+    ap.add_argument("--tls-cert", metavar="PEM",
+                    help="HTTPS 证书链文件；配上 --tls-key 后服务以 https 提供")
+    ap.add_argument("--tls-key", metavar="PEM", help="HTTPS 私钥文件（与 --tls-cert 配套）")
     args = ap.parse_args()
 
     init_db()
@@ -2747,6 +2779,9 @@ def main():
             return 2
         reset_data(reseed=args.seed)
         return 0
+    if args.prune_orphans:
+        prune_orphans()
+        return
     if args.backup:
         do_backup()
         return
@@ -2770,12 +2805,30 @@ def main():
         for r in conn.execute("SELECT id FROM users WHERE role='elder'").fetchall():
             ensure_occurrences(r["id"], today - timedelta(days=1), today + timedelta(days=1), conn)
 
+    # 启动时顺手清一次孤儿实例：老库升级上来、或者看板曾经硬删过计划都会有残留
+    try:
+        prune_orphans()
+    except sqlite3.Error as e:
+        print("[startup] 孤儿实例清理跳过：%s" % e)
+
     try:
         srv = Server((args.host, args.port), Handler)
     except OSError as e:
         print("启动失败：端口 %d 已被占用（%s）" % (args.port, e))
         print("先关掉旧窗口，或换端口： python server.py --port 8001")
         return
+
+    scheme = "http"
+    if args.tls_cert:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        try:
+            ctx.load_cert_chain(args.tls_cert, args.tls_key or args.tls_cert)
+        except (FileNotFoundError, ssl.SSLError) as e:
+            print("HTTPS 证书加载失败：%s" % e)
+            srv.server_close()
+            return 2
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        scheme = "https"
 
     stop_evt = threading.Event()
     if CONFIG["scheduler"]:
@@ -2784,9 +2837,9 @@ def main():
     print("项目目录：", BASE)
     print("数据库  ：", DB_PATH, "| 时区：", CONFIG["tz"], "| 模式：", CONFIG["mode"])
     print("CareMate 云端 v%s 已启动（调度器 %s）：" % (VERSION, "开" if CONFIG["scheduler"] else "关"))
-    print("  总入口    http://%s:%d/" % (args.host, args.port))
-    print("  App 端    http://%s:%d/app" % (args.host, args.port))
-    print("  家属看板  http://%s:%d/dashboard" % (args.host, args.port))
+    print("  总入口    %s://%s:%d/" % (scheme, args.host, args.port))
+    print("  App 端    %s://%s:%d/app" % (scheme, args.host, args.port))
+    print("  家属看板  %s://%s:%d/dashboard" % (scheme, args.host, args.port))
     print("令牌：老人 %s / 家属 %s / 社区 %s（配对码 %s）"
       % (CONFIG["elder_token"], CONFIG["family_token"],
          CONFIG["community_token"], CONFIG["pair_code"]))
