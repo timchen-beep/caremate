@@ -165,7 +165,7 @@ def check_artifacts():
 
     为什么需要：`test_accept.py` 会在 server/ 下建 caremate.db，若 .gitignore 漏了规则、
     或分支从别的仓库拷来时没带 .gitignore，`git add -A` 就会把测试库一起提交——
-    本仓库历史上已经发生过三次（六条归档分支各一次）。这里提前拦住。
+    本仓库历史上已经发生过三次（当时的归档分支，现已转成 archive/* tag）。这里提前拦住。
     """
     try:
         tracked = subprocess.run(["git", "-C", ROOT, "-c", "core.quotepath=false", "ls-files"],
