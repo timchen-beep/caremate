@@ -68,3 +68,6 @@ acceptance.json
 
 # 容器部署的数据卷（本地 Docker 兜底，删容器不丢数据，但别入库）
 server/deploy/data/
+
+# 部署实测用的自签证书（不进仓库）
+server/deploy/tls/
