@@ -55,6 +55,9 @@ SYNC = [
     ("server/server.py", "server.py"),
     ("server/v1_adapter.py", "v1_adapter.py"),
     ("server/test_v1.py", "test_v1.py"),
+    # test_extra.py 也要跟着走：它的"补建静默""outbox 窗口""孤儿清理"都是服务端行为，
+    # 分支上留着旧版会报 7/7，和 main 的 10/10 对不上。
+    ("server/test_extra.py", "test_extra.py"),
     # 页面也在各分支里各存一份：不改的话分支上的看板还写着写死的演示令牌、
     # 事件出口还留着 home/terminal/ack，和 main 说的不是一回事。
     ("server/web/dashboard.html", "web/dashboard.html"),
