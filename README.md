@@ -47,7 +47,7 @@
 | `docs/` | 接口口径、手机端对接、验收清单、部署、演示脚本、4.2 报告正文 |
 | `tools/` | 全量验证、一键发布、分支同步、分支合并、索引生成、P95 采样、证据汇总 |
 
-## 分支：两个迭代分支 + 一个整合分支 + 六个归档
+## 分支：两条迭代分支 + 一个整合分支（历史版本已转 tag）
 
 > **网页端迭代在 `web`，Qt 老人端迭代在 `qt`，`main` 只做整合。**
 
@@ -56,29 +56,33 @@
 | [`main`](https://github.com/timchen-beep/caremate/tree/main) | 172 | 整合版：网页端 + Qt 骨架 + Flutter 验证版 + 硬件脚本 | 交付与答辩用这个 |
 | [`web`](https://github.com/timchen-beep/caremate/tree/web) | 49 | **网页端迭代分支**：只有后端 + 三个网页 + PWA + 九套验收 | 改网页端就来这里 |
 | [`qt`](https://github.com/timchen-beep/caremate/tree/qt) | 75 | **Qt 老人端迭代分支**：`qt/` 客户端 + 后端 + 对接补丁 | 改 Qt 端就来这里 |
-| [`v1-web`](https://github.com/timchen-beep/caremate/tree/v1-web) | 64 | 归档：最早的纯 Web 实现（后端 + 看板 + PWA） | 对照"纯 Web 长什么样" |
-| [`v2-qt`](https://github.com/timchen-beep/caremate/tree/v2-qt) | 70 | 归档：Qt/QML 老人端 + 树莓派 broker + ESP32 雷达 + root 安卓 | 对照课程文档的 Qt 路线 |
-| [`v3-flash`](https://github.com/timchen-beep/caremate/tree/v3-flash) | 61 | 归档：LineageOS + Magisk kiosk 定制层 + 8 项系统自检 | 需要"只有这一个 App"的设备级演示 |
-| [`v1-web-core`](https://github.com/timchen-beep/caremate/tree/v1-web-core) | 42 | 归档核心版：只留实现代码，无文档/APK/测试产物 | 想读代码、复用某一块 |
-| [`v2-qt-core`](https://github.com/timchen-beep/caremate/tree/v2-qt-core) | 52 | 归档核心版 | 同上 |
-| [`v3-flash-core`](https://github.com/timchen-beep/caremate/tree/v3-flash-core) | 45 | 归档核心版 | 同上 |
+
+早期交付过的三个版本（v1 纯 Web / v2 Qt + 树莓派 / v3 LineageOS）与各自的"核心版"不再留成分支，改成 tag：
+
+| tag | 是什么 | 怎么打开 |
+|---|---|---|
+| `archive/v1-web`、`archive/v1-web-core` | 第一版：后端 + 看板 + PWA | `git switch --detach archive/v1-web` |
+| `archive/v2-qt`、`archive/v2-qt-core` | 第二版：Qt 老人端 + broker + ESP32 | 同上换 tag 名 |
+| `archive/v3-flash`、`archive/v3-flash-core` | 第三版：LineageOS + Magisk kiosk | 同上换 tag 名 |
+
+tag 里是完整快照（文件一个不少），只是不再出现在分支列表里，也不会被日常同步/推送撞到。
 
 ### 每条分支里有什么（找不到文件时看这张表）
 
 | 想看什么 | 去哪个分支的哪个目录 |
 |---|---|
-| 后端 + 家属看板 | 任意分支的 `server/`（v1 叫 `caremate-cloud/`，v2/v3 叫 `legacy-web/`） |
-| Qt 老人端 | `main`/`qt` 的 `qt/`；`v2-qt` 的 `app-qt/` |
-| Flutter 老人端（验证版） | `main` 的 `app/`、`v1-web` 的 `caremate_app/` |
+| 后端 + 家属看板 | `main`/`web`/`qt` 的 `server/`（老版本在 tag 里：v1 是 `caremate-cloud/`，v2/v3 是 `legacy-web/`） |
+| Qt 老人端 | `main`/`qt` 的 `qt/`；第二版在 `archive/v2-qt` 的 `app-qt/` |
+| Flutter 老人端（验证版） | `main` 的 `app/`、`archive/v1-web` 的 `caremate_app/` |
 | 手机端对接补丁 | `main`/`qt` 的 `integration/yiban_client/` |
-| 树莓派 / 香橙派部署 | `main`、`v2-qt`、`v2-qt-core` 的 `pi/` |
-| 雷达固件 | `main` 的 `server/firmware/`、`v2-qt` 的 `esp32/` |
-| 系统改造脚本 | `main`、`v3-flash`、`v3-flash-core` 的 `scripts/` |
-| Magisk 定制层 | `main`、`v3-flash`、`v3-flash-core` 的 `magisk-module/` |
-| 刷机与回滚 | `main`、`v3-flash`、`v3-flash-core` 的 `device/` |
+| 树莓派 / 香橙派部署 | `main` 的 `pi/`；老版本在 `archive/v2-qt*` 的 `pi/` |
+| 雷达固件 | `main` 的 `server/firmware/`；第二版在 `archive/v2-qt` 的 `esp32/` |
+| 系统改造脚本 | `main` 的 `scripts/`；第三版在 `archive/v3-flash*` |
+| Magisk 定制层 | `main` 的 `magisk-module/`；第三版在 `archive/v3-flash*` |
+| 刷机与回滚 | `main` 的 `device/`；第三版在 `archive/v3-flash*` |
 
-> 归档分支历史互不相关，`git switch v2-qt` 会**整体替换工作区**（看着像项目变了），看完记得切回来。
-> 只想看代码就在网页上点分支切换，别在本地切。
+> tag 里的历史与 `main` 互不相关，`git switch --detach archive/v2-qt` 会**整体替换工作区**（看着像项目变了），看完 `git switch main` 切回来。
+> 只想看代码就在 GitHub 网页上切 tag，别在本地切。
 
 ## 怎么迭代（改完自动发布）
 
@@ -104,7 +108,7 @@ python tools/merge_from_branches.py
 |---|---|
 | `tools/verify_all.py` | 22 项全量验证（截断、二进制、语法、服务、十套验收、产物卫生、构建引用、页面、文档数字） |
 | `tools/publish.py` | 验证 → 逐文件提交 → 推送**当前分支**（验证不过不提交） |
-| `tools/sync_branches.py` | 把 `server/` 核心同步到 `web`/`qt`/六条归档分支（起服务验证后提交推送） |
+| `tools/sync_branches.py` | 把 `server/` 核心同步到 `web`/`qt`（起服务验证后逐文件提交推送） |
 | `tools/merge_from_branches.py` | 在 `main` 上按归属把 `web`/`qt` 拉回来（不删除 main 独有文件） |
 | `tools/gen_index.py` | 生成 `FILES.md` / `FUNCTIONS.md` |
 | `tools/sample_p95.py` | 取 P95 真实样本（对齐下一分钟 + 等调度） |
