@@ -1,34 +1,36 @@
-<!-- 作用：web 分支说明：只做网页端路线（后端 + 网页老人端 + 家属看板 + PWA），迭代都在这里 -->
+<!-- 作用：web 分支说明：只做网页端路线（后端 + 网页老人端 + 家属看板 + 大屏 + PWA），网页端迭代都在这里 -->
 # CareMate · 网页端路线
 
-这个分支**只有网页端路线**：一个 Python 后端 + 三个网页（老人端 / 家属看板 / 大屏 kiosk）+ 一个 PWA。
-没有 Flutter、没有 Qt、没有硬件固件与系统改造脚本——那些在 `main` 与其他归档分支里。
+这个分支**只做网页端**：一个 Python 后端（零第三方依赖）+ 四个页面（老人端 / 家属看板 / 大屏 kiosk / 首页）+ 一个 PWA。
+没有 Qt、没有 Flutter、没有硬件固件与系统改造脚本——那些在 `main` 和历史 tag 里。
 
-> 以后网页端的迭代都在这个分支做：`main` 只作为整合版保留。
+> 网页端（含后端接口）的迭代都落在这个分支；`main` 只做整合版，定期把这里合回去。
 
 ## 1. 一分钟跑起来
 
 ```bash
 cd server
 python3 server.py --port 8000
-# 老人端      http://127.0.0.1:8000/app
-# 家属看板    http://127.0.0.1:8000/dashboard
-# 大屏 kiosk  http://127.0.0.1:8000/kiosk
+# 老人端      http://127.0.0.1:8000/app       （给老人用的四个大按钮）
+# 家属看板    http://127.0.0.1:8000/dashboard （今日 / 计划 / 记录 / 陪伴 / 统计 / 告警 / 云端）
+# 大屏 kiosk  http://127.0.0.1:8000/kiosk     （按钮 ≥84px，给客厅屏用）
 # 首页        http://127.0.0.1:8000/
 ```
 
-零第三方依赖：只要有 Python 3.9+（`sqlite3` / `http.server` 都是标准库）。
+只要有 Python 3.9+，`sqlite3` / `http.server` / `ssl` 全是标准库，不用装任何包。
 
 ## 2. 这个分支里有什么
 
 | 路径 | 作用 |
 |---|---|
-| `server/server.py` | 唯一后端：规则展开、实例物化、状态迁移、三档升级链、统计、备份、页面路由、端云同步 |
-| `server/v1_adapter.py` | 手机端 `/v1/*` 契约适配层（后端仍由它 import，保留以免服务起不来） |
-| `server/web/` | 四个页面 + PWA 清单/Service Worker/图标 + 页面说明（`README.md`：令牌从哪来、哪些不写死） |
-| `server/test_*.py` | 九套验收（契约、可靠性、一致性、步骤、离线、扩展、同步、手机端契约、验收）；MQTT 桥的 `test_bridge.py` 与 `bridge.py` 只在 `main`，本分支不含 |
-| `docs/` | 接口口径、验收清单、部署、演示脚本、4.2 报告正文 |
-| `tools/` | `verify_all.py`（21 项全量验证）、`publish.py`（验证+提交+推送）、索引生成、P95 采样、证据汇总 |
+| `server/server.py` | 唯一后端：规则展开、实例物化、状态迁移、升级链、统计、备份、页面路由、端云同步、`/v1/*` 适配入口 |
+| `server/v1_adapter.py` | 手机端 `/v1/*` 契约层（本分支保留，否则后端 import 失败；手机端自己不在这里跑） |
+| `server/web/` | 四个页面 + PWA 清单 / Service Worker / 图标 + 页面说明（`README.md`：令牌从哪来、哪些不写死） |
+| `server/test_*.py` | 九套验收：契约 18、可靠性 9、一致性 9、步骤 7、离线 7、扩展 10、同步 5、手机族契约 27、验收 6 |
+| `docs/` | 接口口径、端云同步、验收清单、云部署、演示脚本、评审答复、路线对照 |
+| `tools/` | `verify_all.py`（21 项全量验证）、`publish.py`（验证→提交→推送）、`gen_index.py`、`audit_branches.py`、`rotate_tokens.py`、`sample_p95.py`、`collect_evidence.py` |
+
+MQTT 桥（`server/bridge.py`、`test_bridge.py`）、ESP32 固件、树莓派脚本、Qt / Flutter 端都**不在**这个分支——要去 `main` 或对应 tag 里找。
 
 ## 3. 改完怎么发
 
@@ -37,34 +39,40 @@ python tools/publish.py            # 验证 21 项 → 逐文件提交 → 推�
 ```
 
 验证不过不会提交；提交信息是 `<路径>：<该文件「作用」注释>`。
+只想提交不验：`python tools/publish.py --no-verify`（一般别用，除非刚跑过 `verify_all`）。
 
 ## 4. 验收
 
 ```bash
-python tools/verify_all.py
+python tools/verify_all.py         # 21 项：截断、二进制、语法、起服务、九套验收、产物卫生、构建引用、四个页面、文档数字
+python tools/collect_evidence.py   # 跑全部套件并汇总成证据文件（可给答辩附）
 ```
 
-依次检查：截断守卫 → 二进制魔数 → 语法 → 起服务 → 九套验收 → 产物卫生 → 构建引用 → 四个页面 → 文档数字一致。
+## 5. 设计上要知道的四件事
 
-## 5. 设计上要知道的三件事
+1. **唯一状态入口** `transition(oid, action, actor, source, client_ts, payload, conn, silent=False)`：任何接口都不直接写 `occurrences.state`。
+2. **升级链**：到点 `notified` → 迟到 2 分钟 `escalated`（level 2）→ 5 分钟 level 3 再提醒 → 15 分钟 `missed`。
+   另一条边界：**计划建得比到点晚 `max(th3*2, 30)` 分钟以上的档位，只记 `missed` 不告警**（`silent=True`），
+   否则下午补一条早上的药，会瞬间收到一串"未确认"。
+3. **两族接口**：网页/看板走 `/api/v1/*`（UTC ISO + `limit` 分页），手机端走 `/v1/*`（毫秒 + `since` 游标）；同源同库，两种壳。
+4. **调度器可关**：`CAREMATE_SCHEDULER=0` 时云端不推进状态（判定归手机端）。纯网页演示要自己演示升级链，就保持默认为 1。
 
-1. **唯一状态入口** `transition()`：任何接口都不直接写 `occurrences.state`。
-2. **升级链四档**：到点 `notified` → 迟到 2 分钟 `escalated`（level 2 告警）→ 5 分钟 level 3 再提醒 → 15 分钟 `missed`。
-   另外一条边界：**计划建得比到点晚 `max(th3*2, 30)` 分钟以上的档位只记 `missed`，不通知、不升级、不告警**——
-   否则用户下午补一条早上的药，会瞬间收到一串"未确认"（`transition(..., silent=True)`）。
-3. **接口前缀**：网页与看板用 `/api/v1/*`，手机端用 `/v1/*`（同一真相来源，两套壳）。
+## 6. 令牌、演示数据、HTTPS
 
-## 5.1 令牌与演示数据
+- 页面**不写死令牌**：看板右上角框、老人端「我的」→「设备令牌」，或一次性交接链接 `/dashboard?token=…`（先写 localStorage 再从地址栏抹掉）；
+- 真实令牌只在 `server/.env`（`CAREMATE_ELDER_TOKEN` / `FAMILY` / `COMMUNITY` / `PAIR_CODE`），仓库里的 `app-elder-001` 只是**没配 .env 时的兜底值**；
+- 数据脏了想重来：`python server.py --reset-data --yes [--seed]`（不带 `--yes` 只打印提示、退出码 2）；
+- 清孤儿实例（计划删了但实例还在，看板一屏重复行）：`python server.py --prune-orphans`，服务启动时也会自动跑一次；
+- 换短令牌：`python tools/rotate_tokens.py --easy --length 8`；
+- 想直接 https 不套 Nginx：`python server.py --tls-cert cert.pem --tls-key key.pem`（证书怎么拿见 `docs/云部署.md` §13）。
 
-- 页面**不写死令牌**：家属看板右上角框、老人端「我的」→「设备令牌」，或一次性交接链接 `/dashboard?token=…`（先存 localStorage 再把 token 从地址栏抹掉）；
-- 真实令牌只在 `server/.env`（`CAREMATE_ELDER_TOKEN` / `FAMILY` / `COMMUNITY` / `PAIR_CODE`），仓库里的 `app-elder-001` 之类只是**没配 .env 时的兜底值**；
-- 演示数据炸成一片红条、想重来：`python server.py --reset-data --yes`（不带 `--yes` 只打印提示、退出码 2），加 `--seed` 会放回三条演示计划；
-- 换短令牌：`python tools/rotate_tokens.py --easy --length 8`。
+## 7. 与其它分支 / tag 的关系
 
-## 6. 与 main 的关系
-
-| 分支 | 内容 |
+| 名字 | 内容 |
 |---|---|
-| `main` | 整合版：网页端 + Qt 老人端骨架 + 硬件与系统改造脚本 |
-| **`web`（本分支）** | **只做网页端**，迭代落在这里 |
-| `v1-web` / `v2-qt` / `v3-flash` | 三条历史归档（只读参考） |
+| `main` | 整合版：网页端 + Qt 骨架 + Flutter 验证版 + 硬件与系统脚本 |
+| **`web`（本分支）** | **只做网页端**，迭代在这里 |
+| `qt` | Qt/QML 老人端迭代 |
+| `archive/v1-web`、`archive/v2-qt`、`archive/v3-flash`（各带 `-core`） | 三个历史版本的快照，只读。`git switch --detach archive/v1-web` 看，看完 `git switch main` |
+
+改完后端核心（`server.py` / `v1_adapter.py` / `test_v1.py` / 四个页面）时，记得让 `main` 也拿到：在 main 上跑 `python tools/sync_branches.py --only web` 是反方向，正确的是**在 main 上改、再同步过来**，或改完这边把差异合回 main。
