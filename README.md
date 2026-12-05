@@ -55,7 +55,9 @@
 |---|---|---|---|
 | [`main`](https://github.com/timchen-beep/caremate/tree/main) | 172 | 整合版：网页端 + Qt 骨架 + Flutter 验证版 + 硬件脚本 | 交付与答辩用这个 |
 | [`web`](https://github.com/timchen-beep/caremate/tree/web) | 49 | **网页端迭代分支**：只有后端 + 三个网页 + PWA + 九套验收 | 改网页端就来这里 |
-| [`qt`](https://github.com/timchen-beep/caremate/tree/qt) | 75 | **Qt 老人端迭代分支**：`qt/` 客户端 + 后端 + 对接补丁 | 改 Qt 端就来这里 |
+| [`qt`](https://github.com/timchen-beep/caremate/tree/qt) | 77 | **Qt 老人端迭代分支**：`qt/` 客户端 + 后端 + 对接补丁 | 改 Qt 端就来这里 |
+
+> 三条分支各有自己的 `README.md`（写清本分支能跑什么、怎么验证、边界在哪），看分支说明直接点进去。
 
 早期交付过的三个版本（v1 纯 Web / v2 Qt + 树莓派 / v3 LineageOS）与各自的"核心版"不再留成分支，改成 tag：
 
