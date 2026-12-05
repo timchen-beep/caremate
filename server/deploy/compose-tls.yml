@@ -1,0 +1,22 @@
+# 作用：只在“容器里直接跑 HTTPS”这条验证路径上用；正常演示不要带这个文件。
+# 用法：docker compose -f docker-compose.yml -f compose-tls.yml up -d --build
+services:
+  caremate:
+    image: caremate/server:tls-test
+    ports:
+      - "${CAREMATE_PORT:-8001}:8000"
+    volumes:
+      - ./data:/data
+      - ./tls:/tls:ro
+    command: ["python", "server.py", "--host", "0.0.0.0", "--port", "8000",
+              "--tls-cert", "/tls/cert.pem", "--tls-key", "/tls/key.pem"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl,sys,urllib.request;ctx=ssl._create_unverified_context();sys.exit(0 if urllib.request.urlopen('https://127.0.0.1:8000/api/v1/health',timeout=4,context=ctx).status==200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
