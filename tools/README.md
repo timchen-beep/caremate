@@ -27,7 +27,7 @@ python tools/publish.py --no-verify   # 已经验过，跳过验证
 
 | 脚本 | 干什么 | 注意 |
 |---|---|---|
-| `sync_branches.py` | 把 main 的服务端核心（`server.py`/`v1_adapter.py`/`test_v1.py`/四个页面/页面说明）同步到八条分支，每支跑 6/6 + 9/9 再提交推送 | `--dry-run` 先看清单；`--only web` 只做一条；`--with-tools` 顺便更新 `tools/` |
+| `sync_branches.py` | 把 main 的服务端核心（`server.py`/`v1_adapter.py`/`test_v1.py`/四个页面/页面说明）同步到 `web`、`qt` 两条迭代分支（起服务验证后逐文件提交推送；`--no-verify` 只做语法检查） |
 | `merge_from_branches.py` | 反向：在 main 上按归属把 `web`/`qt` 的改动拉回来 | 归档分支是 orphan 历史，**永远不能 `git merge`** |
 | `audit_branches.py` | 九条分支静态体检：乱码/BOM/缺作用头/语法错/文档数字漂移/写死令牌/失效链接/代码被截断 | `--branch web` 只看一条；`--json` 出清单；退出码 0 = 干净 |
 
