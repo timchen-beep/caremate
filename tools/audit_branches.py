@@ -32,8 +32,7 @@ import sys
 import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRANCHES = ["main", "web", "qt", "v1-web", "v1-web-core", "v2-qt", "v2-qt-core",
-            "v3-flash", "v3-flash-core"]
+BRANCHES = ["main", "web", "qt"]   # 六个历史版本已转 tag（archive/*），不再当分支体检
 TEXT_EXT = (".py", ".md", ".html", ".js", ".qml", ".cpp", ".h", ".json", ".yml",
             ".yaml", ".sh", ".ino", ".txt", ".webmanifest", ".vbs", ".bat", ".css",
             ".example", ".service", ".conf", ".gitignore", ".desktop", ".pro")
