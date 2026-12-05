@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（173 个）
+# 文件索引（175 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -95,7 +95,7 @@
 | `pi/caremate-server.service` | 树莓派 systemd 单元：板子上以单进程跑后端 |
 | `pi/mosquitto.conf` | mosquitto 配置：监听 1883、持久化、日志位置 |
 | `pi/setup-pi.sh` | 板子一键安装：apt 装 mosquitto、放 broker 配置、装两个 systemd、起服务并自检 |
-| `push-all.bat` | 一次推送 main 与三条归档分支（本地辅助脚本） |
+| `push-all.bat` | 一次推送 main 与 web/qt 两条迭代分支（本地辅助脚本） |
 | `qt/CMakeLists.txt` | Qt 工程构建：QML 模块声明、Android 包源码目录 |
 | `qt/README.md` | Qt 端骨架说明：它是什么、怎么连后端、与新契约 /v1/* 的对应、验证边界 |
 | `qt/android/AndroidManifest.xml` | Qt 端清单：精确闹钟、通知、开机重排、前台服务权限 |
@@ -133,6 +133,7 @@
 | `server/deploy/DOCKER.md` | 答辩机 / 临时演示机上没有 systemd、不想装 Python 时，用容器把后端跑起来。 |
 | `server/deploy/README.md` | 部署说明：反代终止 TLS、应用单进程的原因与步骤 |
 | `server/deploy/caremate.service` | systemd 单元：以单进程跑后端（多进程会有两个调度循环） |
+| `server/deploy/compose-tls.yml` | 只在“容器里直接跑 HTTPS”这条验证路径上用；正常演示不要带这个文件。 |
 | `server/deploy/docker-compose.yml` | CareMate 后端容器编排（本地/答辩机兜底，对应第二阶段计划 W4）。 |
 | `server/deploy/setup.sh` | 服务器一键部署：装依赖、建账号目录、生成/复用 .env 令牌、systemd、可选 Caddy、自检 |
 | `server/docs/HARDWARE.md` | 硬件接入：香橙派/树莓派/ESP32 分工、接线、topic 表 |
@@ -168,11 +169,12 @@
 | `tools/audit_branches.py` | 逐分支静态体检：乱码/缺作用头/语法错/过期数字/写死令牌/失效链接/文件被截断，输出清单供逐条修 |
 | `tools/cloudflared-config.yml.template` | Cloudflare 命名隧道（固定域名）配置模板：本机服务 → 你自己的域名，重启不变 |
 | `tools/collect_evidence.py` | 跑全部套件并把结果汇总成一份 markdown 证据文件（自动定位仓库、缺套件就报错，不再产出"0/0 通过"的假证据） |
+| `tools/deploy_cloud.py` | 一条命令把本机改好的服务端文件送上云（scp → 覆盖 → 语法检查 → 停服清端口 → 清孤儿 → 起服 → 健康检查）。 |
 | `tools/gen_index.py` | 生成 FILES.md（每个文件一行说明）与 FUNCTIONS.md（每个函数一行说明），需在仓库根目录运行 |
 | `tools/merge_from_branches.py` | 按"分支迭代、main 定期合并"的流程，把 web / qt 分支的成果合并回 main（按归属路径拉取，验证后提交推送） |
 | `tools/publish.py` | 一条命令发布：先全量验证，再逐文件提交（说明取自文件自己的「作用」注释），最后推送并等 CI |
 | `tools/push_helper.py` | 推送助手：代理没开时先试直连，最后给出"代理未启动"的明确提示，而不是干等 5 分钟 |
 | `tools/rotate_tokens.py` | 生成随机令牌与配对码并写入 server/.env（已被 .gitignore 忽略），供上公网时替换演示值 |
 | `tools/sample_p95.py` | 一键取 P95 真实样本：干净端口 + 临时库 → 建 40 秒后的计划 → 等调度器派发 → 打印派发延迟 |
-| `tools/sync_branches.py` | 一条命令把 main 的服务端核心同步到八条分支（六条归档 + web/qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送 |
+| `tools/sync_branches.py` | 一条命令把 main 的服务端核心同步到两条迭代分支（web / qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送 |
 | `tools/verify_all.py` | 一键全量验证：截断守卫 + 二进制魔数 + 语法 + 起服务 + 全部套件 + 产物卫生 + 四个页面 HTTP 检查（可选 flutter analyze） |
