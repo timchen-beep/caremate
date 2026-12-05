@@ -101,6 +101,26 @@ docker compose up -d --build
 curl -sk https://127.0.0.1:8000/api/v1/health
 ```
 
-注意：容器内 healthcheck 用的是 http，开了 TLS 之后要把 compose 里的 healthcheck 地址改成
-`https://` 并加 `ssl._create_unverified_context()`，否则会一直 unhealthy。
-本机只在裸 python 进程上实测过 TLS（自签证书，health 200、看板正常），容器 + TLS 这条组合没实测。
+更省事的写法：直接用同目录的 `compose-tls.yml` 覆盖（它已经把 command、证书挂载和 https healthcheck 都写好了）：
+
+```bash
+mkdir -p tls && cd tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj "/CN=localhost" -keyout key.pem -out cert.pem
+cd ..
+CAREMATE_PORT=8001 docker compose -f docker-compose.yml -f compose-tls.yml up -d --build
+curl -sk https://127.0.0.1:8001/api/v1/health
+```
+
+实测记录（2026-12-05，真 Docker 29.10.1）：容器 `Up (healthy)`；`https` 下 health 200、
+`/dashboard` 48948 字符、带令牌的 `/api/v1/overview` 正常返回；同一端口用 http 请求连不上（`http_code=000`），
+说明确实是 TLS 而不是明文。测试用的镜像 `caremate/server:tls-test` 与证书目录在验完就删了，`tls/` 已进 `.gitignore`。
+
+两个坑：
+
+1. **healthcheck 必须换成 https**，否则容器一直 unhealthy（根容器里没有 CA，要 `ssl._create_unverified_context()`）。
+   `compose-tls.yml` 已经这么写了。
+2. **`${CAREMATE_ELDER_TOKEN:-}` 传空串会把服务打崩**：三个用户 token 全是 `""` 会撞
+   `users.token` 的 UNIQUE 约束，日志刷 `sqlite3.IntegrityError: UNIQUE constraint failed: users.token`，
+   容器 `Restarting (1)`。这个组合只在「没配 deploy/.env + 用 compose」时出现，直接跑 `python server.py` 碰不到。
+   服务端已改成 `os.environ.get(...) or "演示默认值"`，回落成 `app-elder-001` 这类演示令牌并正常建库；
+   `verify_all.py` 的「服务启动」项里也加了 `empty_token_check()` 防回归。
