@@ -138,7 +138,7 @@ python tools/sync_branches.py --only qt --dry-run   # 只看会覆盖哪些文�
 4. 逐文件提交 → 推送该分支
 
 > 工具默认只同步"服务端核心"这几个文件；`tools/` 归 main，不加 `--with-tools` 就不会动它。
-> 归档分支（`v1-web`/`v2-qt`/`v3-flash*`）也可以用同一命令，省略 `--only` 就是全部六条一起同步。
+> 早期三个版本已转成 tag（`archive/v1-web` …），不再当分支维护；`sync_branches.py` 现在只同步 `web` 与 `qt`，省略 `--only` 就是这两条一起同步。
 
 两个关键约束：
 
@@ -155,7 +155,7 @@ python tools/sync_branches.py --only qt --dry-run   # 只看会覆盖哪些文�
 | 分支 `main` | 整合版：网页端 + Qt 骨架 + Flutter 验证版 + 硬件；由迭代分支合并而来 |
 | 分支 `web` | **网页端唯一迭代分支**（只有后端 + 三个网页 + PWA + 十套验收） |
 | 分支 `qt` | **Qt 老人端唯一迭代分支**（`qt/` + 后端 + 对接补丁） |
-| 分支 `v1-web` / `v2-qt` / `v3-flash` | **归档**，独立历史，**永远不要合并进 main** |
+| tag `archive/v1-web` / `archive/v2-qt` / `archive/v3-flash` | **历史快照**，独立历史，**永远不要合并进 main** |
 | 分支 `*-core` | 只保留实现代码（无文档/APK/测试产物） |
 | 任何分支改动 | 用 `git worktree` 单独操作，别在 main 的工作区切分支（会整体替换工作目录） |
 
