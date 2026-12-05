@@ -79,10 +79,13 @@ load_dotenv()
 
 CONFIG = {
     # 账号令牌与配对码：默认是演示值；上公网必须用环境变量覆盖（tools/rotate_tokens.py 生成）
-    "elder_token": os.environ.get("CAREMATE_ELDER_TOKEN", "app-elder-001"),
-    "family_token": os.environ.get("CAREMATE_FAMILY_TOKEN", "fam-demo-2026"),
-    "community_token": os.environ.get("CAREMATE_COMMUNITY_TOKEN", "comm-demo-2026"),
-    "pair_code": os.environ.get("CAREMATE_PAIR_CODE", "8823"),
+    # 注意 `or` 而不是 get(..., 默认值)：docker-compose 里写成 ${CAREMATE_ELDER_TOKEN:-}
+    # 时，变量没设会传进来一个空字符串，get 的默认值就不生效了 —— 三个用户的 token
+    # 全是 "" 会撞 users.token 的 UNIQUE 约束，容器起来就崩（实测过一次）。
+    "elder_token": os.environ.get("CAREMATE_ELDER_TOKEN") or "app-elder-001",
+    "family_token": os.environ.get("CAREMATE_FAMILY_TOKEN") or "fam-demo-2026",
+    "community_token": os.environ.get("CAREMATE_COMMUNITY_TOKEN") or "comm-demo-2026",
+    "pair_code": os.environ.get("CAREMATE_PAIR_CODE") or "8823",
     "db": os.environ.get("CAREMATE_DB", os.path.join(BASE, "caremate.db")),
     "tz": os.environ.get("CAREMATE_TZ", "Asia/Shanghai"),
     "mode": os.environ.get("CAREMATE_MODE", "local"),
