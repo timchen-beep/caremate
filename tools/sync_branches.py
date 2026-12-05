@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# 作用：一条命令把 main 的服务端核心同步到八条分支（六条归档 + web/qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送
+# 作用：一条命令把 main 的服务端核心同步到两条迭代分支（web / qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送
 """分支同步工具。
 
-背景：六条归档分支（v1-web / v1-web-core / v2-qt / v2-qt-core / v3-flash / v3-flash-core）
+背景：早期有六条归档分支（v1-web / v2-qt / v3-flash 及各自核心版），2026-12 已转成 tag（archive/*）
 各自带着一份 `server.py`（在 caremate-cloud/ 或 legacy-web/ 下）；web / qt 两个迭代分支的
 `server/` 在仓库根。main 每次改服务端（三档升级链、端云同步、`/v1` 适配），
 都要把这八份补齐——手工做容易漏，也容易把 `caremate.db` 之类的东西带进去。
@@ -11,7 +11,7 @@
 
     python tools/sync_branches.py --dry-run        # 只看哪些分支需要同步
     python tools/sync_branches.py                  # 同步 + 验证 + 提交 + 推送
-    python tools/sync_branches.py --only v1-web,v2-qt
+    python tools/sync_branches.py --only web
     python tools/sync_branches.py --keep           # 保留 worktree 便于检查
 
 同步的文件（main → 分支同目录）：
@@ -43,8 +43,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRANCHES = ["v1-web", "v1-web-core", "v2-qt", "v2-qt-core", "v3-flash", "v3-flash-core",
-            "web", "qt"]
+# 2026-12 起只保留两条迭代分支；六个历史版本已转成 tag（archive/v1-web …），
+# 内容没丢，需要用的时候 `git switch --detach archive/v2-qt` 就能看。
+BRANCHES = ["web", "qt"]
 # 迭代分支（web/qt）的 server/ 在仓库根，归档分支在 caremate-cloud/ 或 legacy-web/ 下
 ITER_BRANCHES = {"web", "qt"}
 TOOL_FILES = ["tools/verify_all.py", "tools/publish.py", "tools/gen_index.py",
@@ -303,7 +304,7 @@ def commit_all(worktree, branch):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="把 main 的服务端核心同步到六条归档分支")
+    ap = argparse.ArgumentParser(description="把 main 的服务端核心同步到 web / qt 两条迭代分支")
     ap.add_argument("--dry-run", action="store_true", help="只报告差异，不复制/提交/推送")
     ap.add_argument("--only", default="", help="逗号分隔的分支名")
     ap.add_argument("--with-tools", action="store_true",
