@@ -60,7 +60,18 @@ Android：换 `-DCMAKE_TOOLCHAIN_FILE=.../android_arm64_v8a/lib/cmake/Qt6/qt.too
 另外两条可以直接用：`GET /v1/hello` 做能力协商（返回 `features` / `limits` / `patches`），
 SOS 走 `/v1/alarm` 或 `{"occurrence_id":0,"action":"escalate"}`（云端 60 秒内自动去重）。
 
-## 5. 改完怎么发
+## 5. 后端运维速查（这个分支也带完整后端）
+
+```bash
+python server.py --reset-data --yes --seed   # 清业务数据；--seed 放回三条演示计划（配对会失效，要重配）
+python server.py --prune-orphans             # 清"计划已删但实例还在"的孤儿（看板一屏重复行就是它）
+python server.py --tls-cert cert.pem --tls-key key.pem   # 直接 https，不套 Nginx
+CAREMATE_SCHEDULER=0 python server.py        # 关调度：判定归手机端，云端只做副本（云上默认这样）
+```
+
+令牌在 `server/.env`（`CAREMATE_ELDER_TOKEN` 等），换短的：`python tools/rotate_tokens.py --easy --length 8`。
+
+## 5.1 改完怎么发
 
 ```bash
 python tools/publish.py        # 验证 21 项 → 逐文件提交 → 推送**当前分支**（qt）
