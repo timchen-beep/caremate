@@ -365,9 +365,37 @@ def legacy_db_check():
     return ok, "老库（无 client_id 列）启动正常" if ok else out.strip().replace("\n", " ")[-200:]
 
 
+def empty_token_check():
+    """令牌环境变量传成空串时能不能启动（docker-compose 的 ${VAR:-} 就长这样）。
+
+    历史 bug：三个用户 token 全是 "" 会撞 users.token 的 UNIQUE 约束，
+    容器起来就崩、日志刷 sqlite3.IntegrityError，而这个错误只有在"没配 .env + 用 compose"
+    的组合下才出现，本机直接跑永远碰不到。
+    """
+    db = os.path.join(tempfile.gettempdir(), "caremate_emptytoken.db")
+    for suf in ("", "-wal", "-shm"):
+        p = db + suf
+        if os.path.exists(p):
+            os.remove(p)
+    env = dict(os.environ, CAREMATE_DB=db, CAREMATE_SKIP_ENV="1", PYTHONIOENCODING="utf-8",
+               CAREMATE_ELDER_TOKEN="", CAREMATE_FAMILY_TOKEN="", CAREMATE_COMMUNITY_TOKEN="",
+               CAREMATE_PAIR_CODE="")
+    r = subprocess.run([sys.executable, "-c",
+                        "import server; "
+                        "assert server.CONFIG['elder_token'], 'elder_token 是空的'; "
+                        "assert server.CONFIG['family_token'], 'family_token 是空的'; "
+                        "server.init_db(); print('OK')"],
+                       cwd=SERVER, env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    out = ((r.stdout or "") + (r.stderr or "")).strip().replace("\n", " ")
+    ok = r.returncode == 0 and "OK" in out
+    return ok, "空令牌环境变量：回落到演示默认值并正常建库" if ok else out[-220:]
+
+
 def run_server():
     global DB_PATH
     mig_ok, mig_detail = legacy_db_check()
+    et_ok, et_detail = empty_token_check()
     db = os.path.join(tempfile.gettempdir(), "caremate_verify.db")
     DB_PATH = db
     for suf in ("", "-wal", "-shm"):
@@ -383,7 +411,9 @@ def run_server():
     detail = "" if ok else "健康检查失败"
     if not mig_ok:
         detail = ("迁移检查：" + mig_detail + "；" + detail).strip("；")
-    record("服务启动（%s）" % BASE, ok and mig_ok,
+    if not et_ok:
+        detail = ("空令牌检查：" + et_detail + "；" + detail).strip("；")
+    record("服务启动（%s）" % BASE, ok and mig_ok and et_ok,
            detail if detail else (mig_detail if "跳过" in mig_detail else ""))
     return proc, db
 
