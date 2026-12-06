@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（176 个）
+# 文件索引（177 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -169,6 +169,7 @@
 | `tools/audit_branches.py` | 逐分支静态体检：乱码/缺作用头/语法错/过期数字/写死令牌/失效链接/文件被截断，输出清单供逐条修 |
 | `tools/cloudflared-config.yml.template` | Cloudflare 命名隧道（固定域名）配置模板：本机服务 → 你自己的域名，重启不变 |
 | `tools/collect_evidence.py` | 跑全部套件并把结果汇总成一份 markdown 证据文件（自动定位仓库、缺套件就报错，不再产出"0/0 通过"的假证据） |
+| `tools/demo_preflight.py` | 演示前一条命令自检云端实例（健康、四个页面、数据是否齐全、未确认告警），任何硬项失败就退出码 1 |
 | `tools/deploy_cloud.py` | 一条命令把本机改好的服务端文件送上云（scp → 覆盖 → 语法检查 → 停服清端口 → 清孤儿 → 起服 → 健康检查）。 |
 | `tools/gen_index.py` | 生成 FILES.md（每个文件一行说明）与 FUNCTIONS.md（每个函数一行说明），需在仓库根目录运行 |
 | `tools/merge_from_branches.py` | 按"分支迭代、main 定期合并"的流程，把 web / qt 分支的成果合并回 main（按归属路径拉取，验证后提交推送） |
