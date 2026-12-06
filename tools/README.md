@@ -41,6 +41,7 @@ python tools/publish.py --no-verify   # 已经验过，跳过验证
 | `collect_evidence.py` | 跑全部套件，把命令、时间、通过数汇总成一份 markdown 证据（答辩用） | 没服务就自己起临时库；缺套件会明说；任一套失败退出码 1 |
 | `push_helper.py` | 推送：代理没开就试直连 | 只在 `publish.py` 里被调用 |
 | `deploy_cloud.py` | 一条命令把 `server/` 的改动送上云：scp → 覆盖 → 语法检查 → 停服清端口 → 清孤儿 → 起服 → 健康检查 | `--dry-run` 先看命令；`--host root@IP` 真部署；需要服务器装了公钥 |
+| `demo_preflight.py` | 演示前自检：健康、四个页面、计划/今日/记录/陪伴、未确认告警；一条命令给 PASS/FAIL，退出码 0 才开演 | `--base` 换地址（含本地）；`--proxy` 走代理；默认直连 |
 | `seed_demo_cloud.py` | 演示前把云端数据补到能看的状态：确认旧告警、补一条喝水计划、补三条记录（可重复执行） | `--base` 换地址；`--dry-run` 只打印；默认直连，需要代理时 `--proxy` |
 
 ## 读失败
