@@ -43,6 +43,8 @@ python tools/publish.py --no-verify   # 已经验过，跳过验证
 | `deploy_cloud.py` | 一条命令把 `server/` 的改动送上云：scp → 覆盖 → 语法检查 → 停服清端口 → 清孤儿 → 起服 → 健康检查 | `--dry-run` 先看命令；`--host root@IP` 真部署；需要服务器装了公钥 |
 | `demo_preflight.py` | 演示前自检：健康、四个页面、计划/今日/记录/陪伴、未确认告警；一条命令给 PASS/FAIL，退出码 0 才开演 | `--base` 换地址（含本地）；`--proxy` 走代理；默认直连 |
 | `seed_demo_cloud.py` | 演示前把云端数据补到能看的状态：确认旧告警、补一条喝水计划、补三条记录（可重复执行） | `--base` 换地址；`--dry-run` 只打印；默认直连，需要代理时 `--proxy` |
+| `backup_offsite.py` | 异地备份：用 SQLite 在线备份 API 把库整份复制到另一个目录（U 盘/NAS），校验 `integrity_check`、比对关键表条数、写 `.sha256` 与 `manifest.tsv`、只留最近 N 份 | `--to` 必填；`--db` 指定源库（线上是 `/opt/caremate/caremate.db`）；`--dry-run` 只看路径 |
+| `restore_drill.py` | 恢复演练：取最新备份 → 校验和比对 → 复制到临时目录 → 真起一个服务 → 用老人令牌拉 `/api/v1/overview` 核对计划数，输出 RTO 秒数 | `--from` 指定备份目录；`--keep` 留现场；验收线 RTO ≤ 600 秒（实测 0.6 秒） |
 
 ## 读失败
 
