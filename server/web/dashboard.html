@@ -290,7 +290,8 @@
   <!-- 告警 -->
   <div id="v-alarms" class="hide">
     <div class="panel">
-      <h2>告警 <span class="sub" id="alarmCount"></span></h2>
+      <h2>告警 <span class="sub" id="alarmCount"></span>
+        <button class="btn tiny line" data-ack-all="1" style="float:right">全部标为已读</button></h2>
       <table>
         <thead><tr><th>时间</th><th>类型</th><th>级别</th><th>说明</th><th>状态</th><th>操作</th></tr></thead>
         <tbody id="alarmRows"><tr><td colspan="6">加载中…</td></tr></tbody>
@@ -854,7 +855,7 @@ async function refresh() {
 
 /* ---------------- 交互 ---------------- */
 document.addEventListener("click", async (ev) => {
-  const b = ev.target.closest("button[data-occ],button[data-plan],button[data-pause],button[data-del],button[data-rec-edit],button[data-rec-del],button[data-ack],button[data-edit]");
+  const b = ev.target.closest("button[data-occ],button[data-plan],button[data-pause],button[data-del],button[data-rec-edit],button[data-rec-del],button[data-ack],button[data-ack-all],button[data-edit]");
   if (!b) return;
   try {
     if (b.dataset.edit) { startEditPlan(b.dataset.edit); return; }
@@ -880,6 +881,11 @@ document.addEventListener("click", async (ev) => {
     }
     if (b.dataset.del) {
       await api("/api/v1/plans/" + b.dataset.del + "?user_id=" + ELDER, { method: "DELETE" });
+    }
+    if (b.dataset.ackAll) {
+      const r = await api("/api/v1/alarms/ack", { method: "POST",
+        body: JSON.stringify({ all: true, user_id: ELDER }) });
+      msg($("planMsg"), "已把 " + (r && r.acked != null ? r.acked : "全部") + " 条告警标为已读", "ok");
     }
     if (b.dataset.ack) {
       await api("/api/v1/alarms/ack", { method: "POST", body: JSON.stringify({ id: b.dataset.ack, user_id: ELDER }) });
