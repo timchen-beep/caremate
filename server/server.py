@@ -105,6 +105,9 @@ CONFIG = {
     "th2": int(os.environ.get("CAREMATE_THRESHOLD_2", "5")),
     "th3": int(os.environ.get("CAREMATE_THRESHOLD_3", "15")),
     "snooze_max": 3,
+    # 待发队列上限：断网久了 outbox 会一直涨，涨到磁盘满是更坏的结果。
+    # 超过就丢最旧的（丢的是提醒/告警的推送副本，库里事件与记录不受影响），并计数。
+    "outbox_max": int(os.environ.get("CAREMATE_OUTBOX_MAX", "2000")),
     # 第 5 步：确认后 5 秒内允许撤销（演示要求「要紧的操作后面跟一个 5 秒撤销条」）
     "undo_seconds": int(os.environ.get("CAREMATE_UNDO_SECONDS", "5")),
     # 第 4 步：记录撤销窗口 30 分钟
@@ -1139,6 +1142,10 @@ def _ack_open_alarms(conn, oid):
 
 
 # 函数 publish：把事件写进 outbox（MQTT 桥和长轮询从这里取）
+# 待发队列的进程内计数：重启归零，metrics 里给运维看"一共丢了多少条"
+OUTBOX_STATS = {"dropped": 0}
+
+
 def publish(topic, payload, conn=None):
     """所有对外事件的唯一出口：本地写 outbox，云模式换成 MQTT/Webhook 即可。"""
     own = conn is None
@@ -1146,6 +1153,15 @@ def publish(topic, payload, conn=None):
     try:
         conn.execute("INSERT INTO outbox (topic,payload,created_at) VALUES (?,?,?)",
                      (topic, json.dumps(payload, ensure_ascii=False), iso(utc_now())))
+        cap = int(CONFIG.get("outbox_max") or 0)
+        if cap > 0:
+            n = conn.execute("SELECT COUNT(*) FROM outbox WHERE delivered_at=''").fetchone()[0]
+            if n > cap:
+                over = n - cap
+                conn.execute("DELETE FROM outbox WHERE id IN ("
+                             "SELECT id FROM outbox WHERE delivered_at='' ORDER BY id LIMIT ?)", (over,))
+                with _lock:
+                    OUTBOX_STATS["dropped"] += over
         if own:
             conn.commit()
     finally:
@@ -2570,7 +2586,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "count": len(items), "items": items})
 
         if p == "/api/v1/metrics":
-            return self.json(200, dispatch_stats(self._qi(q, "days", 7, 1, 365)))
+            # 派发延迟之外再给队列深度与丢弃数：断网久了 outbox 会涨，运维要能一眼看出来
+            data = dispatch_stats(self._qi(q, "days", 7, 1, 365))
+            with connect() as conn:
+                depth = conn.execute("SELECT COUNT(*) FROM outbox WHERE delivered_at=''").fetchone()[0]
+            data["queue"] = {"depth": depth, "dropped": OUTBOX_STATS["dropped"],
+                             "max": int(CONFIG.get("outbox_max") or 0)}
+            return self.json(200, data)
 
         parts = p.strip("/").split("/")
         if len(parts) == 5 and parts[:3] == ["api", "v1", "occurrences"] and parts[4] == "events":
