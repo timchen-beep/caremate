@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（171 个）
+# 函数索引（176 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -110,6 +110,7 @@
 | `server/server.py` | `json` | 发送 JSON 响应（自动序列化，保留中文） |
 | `server/server.py` | `link_of` | 查家属与老人的绑定关系（越权判断的基础） |
 | `server/server.py` | `list_records` | 记录列表，可选带修订历史 |
+| `server/server.py` | `list_sessions` | 列出某人当前有效的会话令牌（默认脱敏，只有自己当次用的那条标 current） |
 | `server/server.py` | `load_dotenv` | 读 server/.env（不存在就跳过）。 |
 | `server/server.py` | `local_dt` | UTC ISO → 本地时区 datetime（读展示用） |
 | `server/server.py` | `local_str` | UTC ISO → 本地 'YYYY-MM-DD HH:MM'（页面与日志用） |
@@ -128,9 +129,11 @@
 | `server/server.py` | `pct` | 百分比计算，除零返回 0 |
 | `server/server.py` | `plan_times` | 取计划的提醒时刻列表（已归一成 HH:MM） |
 | `server/server.py` | `prune_orphans` | 删掉"计划已经不存在"的实例（以及它们的同步映射）。 |
+| `server/server.py` | `prune_sync_log` | 只留最近 N 条，避免联调几天把库写大 |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
 | `server/server.py` | `raise_alarm` | 生成一条告警：写库 + 入 outbox + 触发通知 |
 | `server/server.py` | `reset_data` | 清空业务数据（账号、绑定、令牌保留），演示库重来不用删文件 |
+| `server/server.py` | `revoke_sessions` | 下线会话——all=True 时清掉除当前这条以外的全部（令牌泄露时用） |
 | `server/server.py` | `scheduler_loop` | 后台调度线程，按 TICK 周期跑 scheduler_tick |
 | `server/server.py` | `scheduler_tick` | 每 30 秒扫一次到期实例——到点置 notified，迟到 THRESHOLD_1 置 escalated（通知家属），迟到 THRESHOLD_2 再发一条 level 3 告 |
 | `server/server.py` | `seed_demo_plans` | 写入三条演示计划（首次建库与 --reset-data --seed 共用） |
@@ -140,6 +143,7 @@
 | `server/server.py` | `static` | 静态文件服务（web/ 下的页面与资源） |
 | `server/server.py` | `sync_alarm_up` | 端侧直接上报告警（呼救），不等调度器 |
 | `server/server.py` | `sync_events_up` | 手机端批量上行本地事件队列；每条复用 transition()（不传连接，避免嵌套锁） |
+| `server/server.py` | `sync_log_recent` | 取最近的同步日志（按可见老人的范围过滤） |
 | `server/server.py` | `sync_state_down` | 按游标回灌服务端状态（换机/重装/家属代确认后对齐） |
 | `server/server.py` | `today_occurrences` | 今天到未来的实例（老人端首页） |
 | `server/server.py` | `transition` | 唯一允许改 occurrences.state 的函数（文档 4.2.5）。 |
@@ -152,6 +156,7 @@
 | `server/v1_adapter.py` | `_err` | 统一的 /v1 错误体——保留原来的 error 字符串（老端按字符串判）， |
 | `server/v1_adapter.py` | `_events` | 上报事件（单条或批量），去重 + 走 transition() |
 | `server/v1_adapter.py` | `_last_event_id` | 该实例最后一条事件的 id（端上用来判重放） |
+| `server/v1_adapter.py` | `_note` | 写一条同步日志（真机联调时用它证明"这条数据是手机报的"）。 |
 | `server/v1_adapter.py` | `_pair` | 6 位配对码 → 令牌（复用 users.bind_code 与 sessions 表） |
 | `server/v1_adapter.py` | `_pair_refresh` | 会话滑动续期——旧令牌不变，只把 expires_at 往后推。 |
 | `server/v1_adapter.py` | `_plan_write` | 计划的 POST / PATCH / DELETE（rule 四种 → 本服务 times/weekdays/rule） |
