@@ -19,6 +19,8 @@ services:
       CAREMATE_FAMILY_TOKEN: ${CAREMATE_FAMILY_TOKEN:-}
       CAREMATE_COMMUNITY_TOKEN: ${CAREMATE_COMMUNITY_TOKEN:-}
       CAREMATE_PAIR_CODE: ${CAREMATE_PAIR_CODE:-}
+      # 待发队列上限：断网久了 outbox 会涨，超过就丢最旧的推送副本并计数（看 /api/v1/metrics 的 queue）
+      CAREMATE_OUTBOX_MAX: ${CAREMATE_OUTBOX_MAX:-2000}
     volumes:
       - ./data:/data        # 数据库 + 备份都落在这里，删容器不丢
     # 想在容器里直接跑 https（不套 Nginx）：把证书放进 ./tls/，然后打开下面这行
