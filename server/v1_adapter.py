@@ -343,6 +343,8 @@ def handle_get(handler, path, query):
             conn.commit()
         handler.json(200, {"occurrences": payload, "next_seq": seq, "has_more": has_more,
                            "server_time": int(S.utc_now().timestamp() * 1000)})
+        _note(handler, "/v1/state", 200, len(payload), cursor=seq,
+              device=query.get("device_id") or "")
         return True
 
     if path == "/v1/plans":
@@ -355,6 +357,8 @@ def handle_get(handler, path, query):
             conn.commit()
             seq = current_seq(conn)
         handler.json(200, {"plans": payload, "next_seq": seq})
+        _note(handler, "/v1/plans", 200, len(payload), cursor=seq,
+              device=query.get("device_id") or "")
         return True
 
     if path in ("/v1/health", "/v1/ping"):
@@ -393,7 +397,12 @@ def handle_body(handler, path, body, method):
             return _err(handler, 429, "too_many_events",
                         "每分钟最多 %d 条，%d 秒后再试（端上应退避，不要立刻重发）" % (limit, wait),
                         retryable=True)
-        return _events(handler, body, elder)
+        sent = len(body.get("events") or [])
+        res = _events(handler, body, elder)
+        dev = body.get("device_id") or next(
+            (e.get("device_id") for e in (body.get("events") or []) if isinstance(e, dict)), "")
+        _note(handler, "/v1/events", 201, sent, device=dev)
+        return res
 
     if path == "/v1/alarm" and method == "POST":
         return _alarm(handler, body, elder)
@@ -411,9 +420,29 @@ def handle_body(handler, path, body, method):
         return _record_write(handler, body, elder, path.rsplit("/", 1)[-1], method)
 
     if path == "/v1/companion/snapshot":
-        return _companion_write(handler, body, elder, method)
+        res = _companion_write(handler, body, elder, method)
+        _note(handler, "/v1/companion/snapshot", 200, len(body.get("dialogs") or []),
+              device=body.get("device_id") or "")
+        return res
 
     return _err(handler, 404, "bad_request", "没有这个接口：%s" % path, retryable=False)
+
+
+# 函数 _note：写一条同步日志（真机联调时用它证明"这条数据是手机报的"）。
+# 只记设备、路径、条数、游标；不记内容，坏掉也不影响请求。
+def _note(handler, path, status, count=0, cursor="", device="", note=""):
+    try:
+        user = handler.me() or {}
+    except Exception:  # noqa: BLE001
+        user = {}
+    try:
+        S.sync_log_note(device or handler.headers.get("X-Device-Id") or "unknown",
+                        path, user.get("paired_elder") or user.get("id") or "",
+                        status, count=count, cursor=cursor,
+                        ip=(handler.client_address[0] if handler.client_address else ""),
+                        note=note)
+    except Exception as exc:  # noqa: BLE001
+        print("同步日志失败：%s" % exc)
 
 
 # 函数 _err：统一的 /v1 错误体——保留原来的 error 字符串（老端按字符串判），
@@ -477,7 +506,8 @@ def _pair(handler, body):
     if not _pair_allowed(handler):
         handler.json(429, {"error": "too_many_requests", "detail": "配对尝试太频繁，请 10 分钟后再试"})
         return True
-    code = str(body.get("pair_code") or body.get("pairing_code") or "").strip()
+    # 三种写法都认：pair_code（契约）、pairing_code（看板）、code（早期客户端）
+    code = str(body.get("pair_code") or body.get("pairing_code") or body.get("code") or "").strip()
     device = str(body.get("device_id") or "android-unknown")[:64]
     with S.connect() as conn:
         ensure_tables(conn)
@@ -531,9 +561,21 @@ def _events(handler, body, elder):
     accepted, rejected = [], []
     for idx, item in enumerate(items):
         item = item or {}
-        event_id = str(item.get("event_id") or "")
+        event_id = str(item.get("event_id") or item.get("eventId") or "")
+        if not event_id:
+            # 端上漏传 event_id 时给一个确定性兜底：同一条重复上报仍然幂等，
+            # 也避免空串当去重键——那会让第二条之后的每条事件都被判成"已处理"。
+            seed = "%s|%s|%s|%s" % (elder,
+                                    item.get("occurrence_id") or item.get("occurrenceId") or "",
+                                    item.get("action") or "", item.get("ts") or "")
+            event_id = "auto-" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:24]
         action = ACTION_MAP.get(str(item.get("action") or "").lower())
+        # 两种写法都认：occurrence_id（本仓文档）与 occurrenceId（契约与端上代码）
         oid_int = item.get("occurrence_id")
+        if oid_int in (None, ""):
+            oid_int = item.get("occurrenceId")
+        # ts 三种写法都认：ts（契约）、client_ts / clientTs（早期客户端）
+        ts_ms = item.get("ts") or item.get("client_ts") or item.get("clientTs")
         with S.connect() as conn:
             ensure_tables(conn)
             dup = conn.execute("SELECT seq FROM v1_events WHERE event_id=?", (event_id,)).fetchone()
@@ -541,7 +583,7 @@ def _events(handler, body, elder):
                 conn.commit()
                 accepted.append({"event_id": event_id, "server_seq": int(dup["seq"]), "applied": False})
                 continue
-            oid = _resolve_occurrence(conn, oid_int, elder, near_ms=item.get("ts"))
+            oid = _resolve_occurrence(conn, oid_int, elder, near_ms=ts_ms)
         # 手机端到点弹提醒发 action="fire"（app_core.cpp 的 appendEvent(occurrenceId,"fire","")）。
         # 语义只是"我把这条显出来了"，**不改服务端状态**：服务端自己按 th1/th3 判 notified/missed。
         # 旧版词表没有 fire → 每条都 bad_request 终态拒收，队列越堆越多；
@@ -596,7 +638,7 @@ def _events(handler, body, elder):
             continue
         try:
             S.transition(oid, action, actor=elder, source="app-sync",
-                         client_ts=iso_of_ms(item.get("ts")) or S.iso(S.utc_now()),
+                         client_ts=iso_of_ms(ts_ms) or S.iso(S.utc_now()),
                          payload={"event_id": event_id, "note": item.get("reason", "")})
         except ChildProcessError as exc:
             # 状态冲突（比如对已确认的实例再 confirm）：**这一条**永远不会成功，重发也没用。
