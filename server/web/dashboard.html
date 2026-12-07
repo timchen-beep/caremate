@@ -270,6 +270,15 @@
       <div class="hint" id="caliber"></div>
     </div>
     <div class="panel">
+      <h2>作息（近 7 天）<span class="sub" id="routineSub"></span></h2>
+      <table>
+        <thead><tr><th>日期</th><th>入睡</th><th>起床</th><th>睡眠</th><th>活动</th><th>饮水</th><th>夜间活动</th><th>异常</th></tr></thead>
+        <tbody id="routineRows"><tr><td colspan="8">点击「统计」页签时加载…</td></tr></tbody>
+      </table>
+      <div class="hint">来自 <code>/api/v1/routine</code>：记录里的 sleep_start / sleep_end / activity / water 按本地日聚合；
+        睡眠时长靠「起床那天配前一天入睡」跨天配对。异常只做提示，不参与判定。</div>
+    </div>
+    <div class="panel">
       <h2>导出</h2>
       <button class="btn line" data-export="records">记录 CSV</button>
       <button class="btn line" data-export="events">实例 CSV</button>
@@ -314,6 +323,27 @@
     <div class="panel">
       <h2>云服务接口 <span class="sub">版本 / 阈值 / 出口都在这页</span></h2>
       <div class="kv" id="cloudInfo">读取中…</div>
+    </div>
+    <div class="panel">
+      <h2>最近端上同步 <span class="sub" id="syncSub"></span></h2>
+      <table>
+        <thead><tr><th>时间</th><th>路径</th><th>设备</th><th>条数</th><th>游标</th><th>状态</th></tr></thead>
+        <tbody id="syncRows"><tr><td colspan="6">点「刷新」后加载…</td></tr></tbody>
+      </table>
+      <div class="hint">来自 <code>/api/v1/sync-log</code>：只记设备 / 路径 / 条数 / 游标，不记内容。
+        真机联调时这一列能证明「这条数据是手机报的」，不是页面上手点的。</div>
+    </div>
+    <div class="panel">
+      <h2>设备会话 <span class="sub" id="sessionSub"></span></h2>
+      <table>
+        <thead><tr><th>设备</th><th>绑定老人</th><th>创建</th><th>到期</th><th>状态</th></tr></thead>
+        <tbody id="sessionRows"><tr><td colspan="5">点「刷新」后加载…</td></tr></tbody>
+      </table>
+      <div class="button-row">
+        <button class="btn line" id="btnRevokeOthers"><span class="lang zh">下线其它设备</span><span class="lang en">Sign out others</span></button>
+      </div>
+      <div class="hint">来自 <code>/api/v1/sessions</code>；令牌只显示前 3 位 + 后 2 位。
+        「下线其它设备」清掉除当前这条以外的全部会话——令牌泄露时的应急动作。</div>
     </div>
     <div class="panel">
       <h2>用配对码换令牌 <span class="sub">文档 4.2.7：不发账号密码</span></h2>
@@ -419,10 +449,21 @@ function switchTab(name) {
   ["today", "plans", "records", "companion", "stats", "alarms", "cloud"].forEach((k) =>
     $("v-" + k).classList.toggle("hide", k !== name));
   if (name === "companion") renderCompanion();   // 陪伴快照按需加载：没点进来不发请求
+  if (name === "stats") renderRoutine();         // 作息同理
+  if (name === "cloud") renderCloudOps();        // 同步日志与会话同理
   try { history.replaceState(null, "", "#" + name); } catch (e) { }
 }
 
 document.querySelectorAll(".tab").forEach((t) => t.onclick = () => switchTab(t.dataset.tab));
+
+$("btnRevokeOthers").onclick = async () => {
+  try {
+    const r = await api("/api/v1/sessions/revoke", { method: "POST",
+      body: JSON.stringify({ all: true }) });
+    msg($("syncSub"), "已下线 " + (r.revoked || 0) + " 个会话（当前这台保留）", "ok");
+    renderCloudOps();
+  } catch (e) { msg($("syncSub"), "下线失败：" + e.message, "bad"); }
+};
 
 // 陪伴分区：换设备 / 点重新读取都重新拉一次快照
 $("compDev").onchange = () => { compDevice = $("compDev").value; renderCompanion(); };
@@ -693,6 +734,63 @@ async function renderCloud() {
       '<div class="k">Webhook</div><div>' + (v.cloud.webhook || "未配置") + "</div>";
   } catch (e) {
     $("cloudInfo").textContent = "读取失败：" + e.message;
+  }
+}
+
+// 函数 renderRoutine：作息卡片（近 7 天），按需加载——没点「统计」不发请求
+async function renderRoutine() {
+  try {
+    const r = await api("/api/v1/routine?days=7");
+    const days = r.daily || [];
+    $("routineSub").textContent = "共 " + days.length + " 天" +
+      (r.flagged_days ? " · " + r.flagged_days + " 天有异常" : "");
+    $("routineRows").innerHTML = days.map((d) => {
+      // bedtime / wake_at 是 HH:MM；sleep_start_at 是 MM-dd HH:MM，两种都容忍
+      const hm = (v) => {
+        if (!v) return "—";
+        const s = String(v);
+        return s.length <= 5 ? s : s.slice(11, 16);
+      };
+      const sleep = d.sleep_minutes ? Math.floor(d.sleep_minutes / 60) + "h" +
+        String(d.sleep_minutes % 60).padStart(2, "0") : "—";
+      const flag = (d.anomalies || []).join("、") || "—";
+      return "<tr><td>" + esc(d.date) + "</td><td>" + hm(d.bedtime || d.sleep_start_at || "") +
+        "</td><td>" + hm(d.wake_at || d.sleep_end_at || "") + "</td><td>" + sleep + "</td><td>" +
+        (d.activity_minutes || 0) +
+        " 分钟</td><td>" + (d.water_ml || 0) + " ml</td><td>" + (d.night_wakes || 0) +
+        "</td><td>" + esc(flag) + "</td></tr>";
+    }).join("") || '<tr><td colspan="8">暂无作息记录：等手机端上报 sleep_start / activity 这类记录</td></tr>';
+  } catch (e) {
+    $("routineRows").innerHTML = '<tr><td colspan="8">读取失败：' + esc(e.message) + "</td></tr>";
+  }
+}
+
+// 函数 renderCloudOps：最近端上同步 + 设备会话（只在云端页签打开时拉）
+async function renderCloudOps() {
+  try {
+    const log = await api("/api/v1/sync-log?limit=12");
+    const items = log.items || [];
+    $("syncSub").textContent = items.length ? "最近 " + items.length + " 条" : "";
+    $("syncRows").innerHTML = items.map((i) =>
+      "<tr><td>" + esc(i.at_local || "") + "</td><td>" + esc(i.path || "") + "</td><td>" +
+      esc(i.device || "") + "</td><td>" + (i.count || 0) + "</td><td>" + esc(i.cursor || "-") +
+      "</td><td>" + (i.status || 0) + "</td></tr>").join("") ||
+      '<tr><td colspan="6">还没有端上请求：手机一端配对并同步后这里会出现记录</td></tr>';
+  } catch (e) {
+    $("syncRows").innerHTML = '<tr><td colspan="6">读取失败：' + esc(e.message) + "</td></tr>";
+  }
+  try {
+    const s = await api("/api/v1/sessions");
+    const rows = s.items || [];
+    $("sessionSub").textContent = rows.length ? rows.length + " 台" : "当前令牌是固定演示令牌";
+    $("sessionRows").innerHTML = rows.map((i) =>
+      "<tr><td>" + esc(i.label || "未命名") + " · " + esc(i.token || "") + "</td><td>" +
+      esc(i.elder_id || "") + "</td><td>" + esc(i.created_local || "") + "</td><td>" +
+      esc(i.expires_local || "") + "</td><td>" +
+      (i.current ? "当前这台" : i.expired ? "已过期" : "有效") + "</td></tr>").join("") ||
+      '<tr><td colspan="5">没有配对会话：手机走 /v1/pair 之后会出现在这里</td></tr>';
+  } catch (e) {
+    $("sessionRows").innerHTML = '<tr><td colspan="5">读取失败：' + esc(e.message) + "</td></tr>";
   }
 }
 
