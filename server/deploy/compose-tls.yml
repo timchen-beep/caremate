@@ -8,8 +8,8 @@ services:
     volumes:
       - ./data:/data
       - ./tls:/tls:ro
-    command: ["python", "server.py", "--host", "0.0.0.0", "--port", "8000",
-              "--tls-cert", "/tls/cert.pem", "--tls-key", "/tls/key.pem"]
+    # 入口脚本接在 ENTRYPOINT，serve 后面跟的就是透传给 server.py 的参数
+    command: ["serve", "--tls-cert", "/tls/cert.pem", "--tls-key", "/tls/key.pem"]
     healthcheck:
       test:
         - CMD
