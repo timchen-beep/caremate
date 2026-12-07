@@ -1,4 +1,13 @@
 # -*- coding: utf-8 -*-
+# 演示默认令牌：只在"库里还没有用户"时用来建账号。
+# 注意：不要拿它去覆盖已有库的令牌——丢了 .env 就会把线上令牌悄悄退回公开默认值，
+# 这是真实风险（演练时踩到过：恢复出来的库一连就被改成 app-elder-001）。
+TOKEN_DEFAULTS = {
+    "elder_token": "app-elder-001",
+    "family_token": "fam-demo-2026",
+    "community_token": "comm-demo-2026",
+}
+
 # 作用：CareMate 云端唯一服务：规则展开、实例物化、状态迁移、升级链调度（到点 notified→2 分钟 escalated→5 分钟再提醒家属→15 分钟 missed）、统计、备份、页面路由、端云同步三接口（零第三方依赖）
 """CareMate 云端 v0.5 —— 按《Opening Report 4.2》对齐的实现。
 
@@ -82,9 +91,9 @@ CONFIG = {
     # 注意 `or` 而不是 get(..., 默认值)：docker-compose 里写成 ${CAREMATE_ELDER_TOKEN:-}
     # 时，变量没设会传进来一个空字符串，get 的默认值就不生效了 —— 三个用户的 token
     # 全是 "" 会撞 users.token 的 UNIQUE 约束，容器起来就崩（实测过一次）。
-    "elder_token": os.environ.get("CAREMATE_ELDER_TOKEN") or "app-elder-001",
-    "family_token": os.environ.get("CAREMATE_FAMILY_TOKEN") or "fam-demo-2026",
-    "community_token": os.environ.get("CAREMATE_COMMUNITY_TOKEN") or "comm-demo-2026",
+    "elder_token": os.environ.get("CAREMATE_ELDER_TOKEN") or TOKEN_DEFAULTS["elder_token"],
+    "family_token": os.environ.get("CAREMATE_FAMILY_TOKEN") or TOKEN_DEFAULTS["family_token"],
+    "community_token": os.environ.get("CAREMATE_COMMUNITY_TOKEN") or TOKEN_DEFAULTS["community_token"],
     "pair_code": os.environ.get("CAREMATE_PAIR_CODE") or "8823",
     "db": os.environ.get("CAREMATE_DB", os.path.join(BASE, "caremate.db")),
     "tz": os.environ.get("CAREMATE_TZ", "Asia/Shanghai"),
@@ -444,6 +453,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id TEXT NOT NULL, elder_id TEXT NOT NULL,
     label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sync_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '',
+    user_id TEXT NOT NULL DEFAULT '', status INTEGER NOT NULL DEFAULT 0,
+    count INTEGER NOT NULL DEFAULT 0, cursor TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_log_time ON sync_log (created_at);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 """
 
@@ -547,6 +565,10 @@ def apply_token_overrides(conn):
         if not row:
             continue
         token = CONFIG[token_key]
+        # 值为演示默认值 = 调用方没给覆盖值（.env 丢了、或演练时 SKIP_ENV）：
+        # 这时绝不能改库里的令牌，否则一个配置文件缺失就把线上令牌降级成公共默认值。
+        if token == TOKEN_DEFAULTS[token_key]:
+            continue
         code = CONFIG[code_key] if code_key else row["bind_code"]
         if row["token"] != token or (code_key and row["bind_code"] != code):
             conn.execute("UPDATE users SET token=?, bind_code=? WHERE id=?", (token, code, user_id))
@@ -672,6 +694,97 @@ def can_view(user, target):
     if user.get("paired_elder"):
         return {"can_edit": 1, "from_session": True} if user["paired_elder"] == target else None
     return link_of(user["id"], target)
+
+
+# ================================================================ 运维（同步日志 / 会话）
+# 为什么要有 sync_log：真机联调时，"看板怎么没变" 和 "这条数据到底是不是手机报的"
+# 是两件最容易扯皮的事。只记设备、路径、条数、游标、状态码，不记任何内容。
+def sync_log_note(device, path, user_id, status, count=0, cursor="", ip="", note=""):
+    """写一条同步日志；失败不影响业务（日志永远不该让请求失败）。"""
+    try:
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO sync_log (device,path,user_id,status,count,cursor,ip,note,created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                ((device or "")[:64], (path or "")[:80], user_id or "", int(status or 0),
+                 int(count or 0), str(cursor or "")[:64], (ip or "")[:64], (note or "")[:120],
+                 iso(utc_now())))
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001 - 日志失败不能冒泡
+        print("写同步日志失败：%s" % exc)
+
+
+# 函数 sync_log_recent：取最近的同步日志（按可见老人的范围过滤）
+def sync_log_recent(user_ids, limit=30):
+    limit = max(1, min(int(limit), 200))
+    users = [u for u in (user_ids or []) if u]
+    with connect() as conn:
+        if users:
+            marks = ",".join("?" * len(users))
+            rows = conn.execute(
+                "SELECT * FROM sync_log WHERE user_id='' OR user_id IN (%s)"
+                " ORDER BY id DESC LIMIT %d" % (marks, limit), tuple(users)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM sync_log ORDER BY id DESC LIMIT %d" % limit).fetchall()
+    out = []
+    for r in rows:
+        out.append({"device": r["device"], "path": r["path"], "user_id": r["user_id"],
+                    "status": r["status"], "count": r["count"], "cursor": r["cursor"],
+                    "ip": r["ip"], "note": r["note"],
+                    "at": r["created_at"], "at_local": local_str(r["created_at"], "%m-%d %H:%M:%S")})
+    return out
+
+
+# 函数 prune_sync_log：只留最近 N 条，避免联调几天把库写大
+def prune_sync_log(keep=2000):
+    with connect() as conn:
+        total = conn.execute("SELECT COUNT(*) c FROM sync_log").fetchone()["c"]
+        if total <= keep:
+            return 0
+        conn.execute("DELETE FROM sync_log WHERE id <= (SELECT MAX(id) FROM sync_log) - ?", (keep,))
+        conn.commit()
+    return total - keep
+
+
+def _mask_token(token):
+    token = token or ""
+    if len(token) <= 6:
+        return token[:1] + "…"
+    return token[:3] + "…" + token[-2:]
+
+
+# 函数 list_sessions：列出某人当前有效的会话令牌（默认脱敏，只有自己当次用的那条标 current）
+def list_sessions(user_id, current_token=""):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT token,elder_id,label,created_at,expires_at FROM sessions"
+            " WHERE user_id=? ORDER BY created_at DESC", (user_id,)).fetchall()
+    out = []
+    for r in rows:
+        out.append({"token": _mask_token(r["token"]), "elder_id": r["elder_id"],
+                    "label": r["label"], "created_at": r["created_at"],
+                    "expires_at": r["expires_at"],
+                    "created_local": local_str(r["created_at"], "%m-%d %H:%M"),
+                    "expires_local": local_str(r["expires_at"], "%Y-%m-%d %H:%M"),
+                    "current": bool(current_token) and r["token"] == current_token,
+                    "expired": bool(parse_iso(r["expires_at"])) and parse_iso(r["expires_at"]) < utc_now()})
+    return out
+
+
+# 函数 revoke_sessions：下线会话——all=True 时清掉除当前这条以外的全部（令牌泄露时用）
+def revoke_sessions(user_id, token="", keep_current=""):
+    with connect() as conn:
+        if token:
+            cur = conn.execute("DELETE FROM sessions WHERE user_id=? AND token=?", (user_id, token))
+            conn.commit()
+            return {"revoked": cur.rowcount, "scope": "one"}
+        if keep_current:
+            cur = conn.execute("DELETE FROM sessions WHERE user_id=? AND token<>?",
+                               (user_id, keep_current))
+        else:
+            cur = conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+        conn.commit()
+    return {"revoked": cur.rowcount, "scope": "others" if keep_current else "all"}
 
 
 # ================================================================ 规则展开（七种）
@@ -1497,6 +1610,128 @@ def stats(user_id, days=7):
     }
 
 
+# ================================================================ 作息（B1-1/B1-2 的服务端一半）
+# 端上只负责"发生了什么"（入睡/起床/活动/饮水/情绪），作息结论在云端按天算：
+# 入睡、起床、睡了多久、白天活动多久、夜里起了几次。异常只做"提示"，不当判据。
+ROUTINE_TYPES = ("sleep_start", "sleep_end", "activity", "water", "diet", "mood")
+
+
+def routine_summary(user_id, days=7):
+    days = max(1, min(int(days), 60))
+    today = utc_now().astimezone(tzinfo()).date()
+    start = today - timedelta(days=days - 1)
+    since_utc = iso(datetime(start.year, start.month, start.day, tzinfo=tzinfo()))
+    since_prefix = start.isoformat()   # 记录存本地墙钟，用日期前缀比，兼容两种写法
+    with connect() as conn:
+        recs = conn.execute(
+            "SELECT type,value,occurred_at FROM records"
+            " WHERE user_id=? AND deleted=0 AND superseded_by='' AND occurred_at>=?"
+            " ORDER BY occurred_at", (user_id, since_prefix)).fetchall()
+        night_events = conn.execute(
+            "SELECT at_utc,action FROM events WHERE user_id=? AND at_utc>=?",
+            (user_id, since_utc)).fetchall()
+
+    buckets = {}
+    for d in range(days):
+        key = (start + timedelta(days=d)).isoformat()
+        buckets[key] = {"date": key, "sleep_start": None, "sleep_end": None,
+                        "sleep_minutes": None, "activity_minutes": 0, "water_ml": 0, "records": 0,
+                        "night_wakes": 0, "anomalies": []}
+
+    for r in recs:
+        # records 的 occurred_at 是本地墙钟（"YYYY-MM-DD HH:MM"，不带时区）：按本地时间理解。
+        # 以前先用 UTC 算归属日，23:40 的入睡被算到第二天 07:40，整行错 8 小时。
+        # 注意：不能用 parse_iso —— 它把无时区的字符串当 UTC，而 records 存的是本地墙钟。
+        # 这里显式区分：无时区 = 本地时间；有时区 = 先换成北京时间。
+        try:
+            occ = datetime.fromisoformat(str(r["occurred_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            occ = None
+        if occ is None:
+            local_occ = None
+        elif occ.tzinfo is None:
+            local_occ = occ.replace(tzinfo=tzinfo())
+        else:
+            local_occ = occ.astimezone(tzinfo())
+        local_dt = local_occ
+        key = local_dt.strftime("%Y-%m-%d") if local_dt else local_str(r["occurred_at"], "%Y-%m-%d")
+        b = buckets.get(key)
+        if not b:
+            continue
+        typ = r["type"]
+        if typ in ROUTINE_TYPES:
+            b["records"] += 1
+        if local_dt and local_dt.hour < 6:
+            b["night_wakes"] += 1
+        if typ == "sleep_start" and local_dt:
+            if not b["sleep_start"] or local_dt > b["sleep_start"]:
+                b["sleep_start"] = local_dt
+        elif typ == "sleep_end" and local_dt:
+            if not b["sleep_end"] or local_dt < b["sleep_end"]:
+                b["sleep_end"] = local_dt
+        elif typ == "activity":
+            b["activity_minutes"] += int(r["value"] or 0)
+        elif typ == "water":
+            b["water_ml"] += int(r["value"] or 0)
+
+    # 睡眠窗口要跨天配对：起床那天找"上一次入睡"（可能是前一天晚上）
+    ordered = sorted(buckets)
+    for idx, key in enumerate(ordered):
+        b = buckets[key]
+        end = b["sleep_end"]
+        if not end:
+            continue
+        prev_key = ordered[idx - 1] if idx > 0 else ""
+        cands = [x for x in (buckets.get(prev_key, {}).get("sleep_start") if prev_key else None,
+                             b["sleep_start"]) if x]
+        start_at = max(cands) if cands else None
+        if start_at and end > start_at:
+            minutes = int((end - start_at).total_seconds() // 60)
+            if 0 < minutes <= 24 * 60:
+                b["sleep_minutes"] = minutes
+                b["sleep_start_at"] = start_at.astimezone(tzinfo()).strftime("%m-%d %H:%M")
+
+    day_objs = []
+    for key in ordered:
+        b = buckets[key]
+        day = datetime.strptime(key, "%Y-%m-%d").date()
+        anomalies = []
+        end = b["sleep_end"]
+        if end:
+            b["wake_at"] = end.strftime("%H:%M")
+            if end.hour * 60 + end.minute > 9 * 60:
+                anomalies.append("起床偏晚")
+        if b.get("sleep_start"):
+            st = b["sleep_start"]
+            early = st.hour < 5 or (st.hour == 23 and st.minute >= 30)
+            b["bedtime"] = st.strftime("%H:%M")
+            if early:
+                anomalies.append("入睡偏晚")
+        if b["night_wakes"] >= 2:
+            anomalies.append("夜间多次活动")
+        # 只对"当天有记录但活动为 0"的日子做判断：整天没数据是没上报，不是没活动，
+        # 否则刚接入手机端时整屏都是红字，家属会当成出事。
+        if day < today and b["records"] > 0 and b["activity_minutes"] <= 0:
+            anomalies.append("白天无活动记录")
+        b["anomalies"] = anomalies
+        day_objs.append({k: v for k, v in b.items()
+                         if k in ("date", "bedtime", "wake_at", "sleep_minutes",
+                                  "activity_minutes", "water_ml", "records", "night_wakes",
+                                  "anomalies")})
+    flagged = sum(1 for d in day_objs if d["anomalies"])
+    return {
+        "elder_id": user_id, "days": days, "flagged_days": flagged,
+        "daily": day_objs,
+        "caliber": {
+            "sleep": "入睡取当天最晚一条 sleep_start，起床取最早一条 sleep_end；跨天自动配对前一天",
+            "activity": "activity 记录的 value 求和（分钟）；饮水按 water 的 value（毫升）",
+            "night_wakes": "00:00–05:59 之间有任何记录就算一次",
+            "anomalies": "起床晚于 09:00、入睡晚于 23:30 或凌晨 05:00 后、夜间活动≥2 次、已过去的整天没有活动记录",
+            "note": "只用于家属看板提示，不做健康判断；数据来自手机端上报",
+        },
+    }
+
+
 # ================================================================ 指标
 def dispatch_stats(days=7):
     """派发延迟 = notified_at - due_at，文档 4.2.6 的「≤30 s @ P95」。"""
@@ -2204,6 +2439,23 @@ class Handler(BaseHTTPRequestHandler):
                                    "weekly": [weekly[k] for k in sorted(weekly)],
                                    "caliber": st["caliber"]})
 
+        if p == "/api/v1/routine":
+            return self.json(200, routine_summary(target, self._qi(q, "days", 7, 1, 60)))
+
+        if p == "/api/v1/sessions":
+            current = v1_adapter._token_of(self)
+            return self.json(200, {"items": list_sessions(user["id"], current),
+                                   "note": "只列当前账号的会话；演示账号用固定令牌时列表为空"})
+
+        if p == "/api/v1/sync-log":
+            ids = [target]
+            if not user.get("paired_elder"):
+                with connect() as conn:
+                    ids += [r["elder_id"] for r in conn.execute(
+                        "SELECT elder_id FROM links WHERE family_id=?", (user["id"],))]
+            return self.json(200, {"items": sync_log_recent(ids, self._qi(q, "limit", 30, 1, 200)),
+                                   "caliber": "只记设备/路径/条数/游标，不记内容；真机联调时用它证明数据来源"})
+
         if p == "/api/v1/alarms/wait":
             # 长轮询：有新的就马上回，没有就挂起，最长 timeout 秒
             try:
@@ -2483,6 +2735,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(403, {"error": "没有权限"})
             events = body.get("events") if isinstance(body, dict) else body
             return self.json(200, sync_events_up(target, events or []))
+
+        if p == "/api/v1/sessions/revoke":
+            current = v1_adapter._token_of(self)
+            want_token = (body.get("token") or "").strip() if isinstance(body, dict) else ""
+            if not want_token and not body.get("all"):
+                return self.json(422, {"error": "要么给 token，要么给 all=true"})
+            res = revoke_sessions(user["id"], token=want_token,
+                                  keep_current=current if body.get("all") else "")
+            return self.json(200, dict(res, note="被下线的设备下次请求会拿到 401，需要重新配对"))
 
         if p == "/api/v1/alarm":
             return self.json(201, sync_alarm_up(target, body.get("kind") or "sos",
