@@ -296,6 +296,11 @@ def commit_all(worktree, branch):
         if len(msg) > 115:
             msg = msg[:112] + "..."
         git("add", "-A", "--", rel, cwd=worktree)
+        # 行尾/权限这类"状态里有、实际上没变"的差异，git add 之后 index 是空的；
+        # 直接 commit 会返回 1，被当成失败，整轮同步看起来是红的。先问一句再提交。
+        if git("diff", "--cached", "--quiet", "--", rel, cwd=worktree).returncode == 0:
+            print("    跳过 %s（无实际改动）" % rel)
+            continue
         if git("commit", "-q", "-m", msg, "--", rel, cwd=worktree).returncode == 0:
             committed += 1
             print("    提交 %s" % rel)
