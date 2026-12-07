@@ -90,6 +90,7 @@ python tools/publish.py --dry-run    # 只看会提交什么
 - **验证不过不提交**：脚本直接退出，一个文件都不动
 - **推的是当前分支**：在 `web` 上跑就推 `web`，不会误推 `main`
 - **目录会被展开**：`?? qt/net/` 这种目录会逐个文件提交（曾因只处理 `isfile` 漏掉四个文件）
+- **改完必须 bump 版本号**：改 `server/server.py` 的 `VERSION`（规则见 `docs/版本与变更记录.md`：修 bug 加补丁位、加接口加次版本位、破坏兼容才动主版本），并在该文档最上面加一条记录。`verify_all` 会核对"`VERSION` == 变更记录最新一条"，忘了就红。部署后 `curl /api/v1/health` 看 `version` 与 `build` 都变了才算上线。
 
 ---
 
