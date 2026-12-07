@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 9 项：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 17 项（含同步日志/会话/作息/作息时区回归）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -169,6 +169,70 @@ if db:
         check("孤儿实例清理 --prune-orphans", False, "异常：%s" % _e)
 else:
     check("孤儿实例清理 --prune-orphans", True, "跳过：没找到数据库")
+
+
+# ---- 本轮补充：同步日志 / 会话下线 / 作息聚合（B2-8、B1-1 的服务端一半）----
+ELDER = os.environ.get("CAREMATE_ELDER_TOKEN") or "app-elder-001"
+_st, _sb = call("/v1/state?since=0", ELDER)
+_occ = (_sb or {}).get("occurrences") or []
+if not _occ:
+    call("/api/v1/occurrences?days=1", FAM)
+    _st, _sb = call("/v1/state?since=0", ELDER)
+    _occ = (_sb or {}).get("occurrences") or []
+_oid = _occ[0].get("occurrence_id") if _occ else 0
+_ev = {"events": [{"occurrenceId": _oid, "action": "confirm", "ts": int(time.time() * 1000),
+                   "device_id": "t-extra"}]}       # 端上是驼峰 occurrenceId
+_c1, _b1 = call("/v1/events", ELDER, _ev)
+_acc = (_b1 or {}).get("accepted") or []
+check("事件接受驼峰 occurrenceId", _c1 == 200 and bool(_acc)
+      and str(_acc[0].get("event_id", "")).startswith("auto-"), "accepted=%s" % (_acc[:1],))
+_c2, _b2 = call("/v1/events", ELDER, _ev)
+_acc2 = (_b2 or {}).get("accepted") or []
+_dup_ok = (_c2 == 200 and bool(_acc2) and _acc2[0].get("applied") is False
+           and _acc2[0].get("event_id") == _acc[0].get("event_id"))
+check("缺 event_id 时按内容幂等", _dup_ok, "第二次 applied=%s" % ((_acc2 or [{}])[0].get("applied"),))
+
+_c3, _log = call("/api/v1/sync-log?limit=20", FAM)
+_paths = [i.get("path") for i in (_log or {}).get("items", [])]
+check("同步日志记下请求来源", _c3 == 200 and "/v1/state" in _paths and "/v1/events" in _paths,
+      "路径=%s" % (_paths[:5],))
+
+_c4, _pair = call("/v1/pair", "", {"pair_code": "8823", "device_id": "t-extra-pair"}, method="POST")
+_tok = (_pair or {}).get("token") or ""
+_c5, _ses = call("/api/v1/sessions", _tok)
+_cur = [i for i in (_ses or {}).get("items", []) if i.get("current")]
+check("配对后的会话出现在列表", _c4 == 200 and _c5 == 200 and len(_cur) == 1, "会话数=%d" % len(_cur))
+_c6, _rv = call("/api/v1/sessions/revoke", _tok, {"token": _tok}, method="POST")
+_c7, _after = call("/api/v1/overview", _tok)
+check("下线令牌后旧令牌 401", _c6 == 200 and _c7 == 401,
+      "revoked=%s 之后=%s" % ((_rv or {}).get("revoked"), _c7))
+
+_c8, _rt = call("/api/v1/routine?days=3", FAM)
+_daily = (_rt or {}).get("daily") or []
+_fields_ok = bool(_daily) and all(k in _daily[0] for k in
+                                  ("date", "sleep_minutes", "activity_minutes", "anomalies"))
+check("作息聚合给出日骨架", _c8 == 200 and len(_daily) == 3 and _fields_ok,
+      "天数=%d 字段=%s" % (len(_daily), sorted(_daily[0].keys()) if _daily else []))
+
+
+# ---- 回归：作息面板按本地墙钟算（曾经把 23:40 的入睡算成第二天 07:40，整行偏 8 小时）----
+import datetime as _dt
+_yday = (_dt.date.today() - _dt.timedelta(days=1)).isoformat()
+_today = _dt.date.today().isoformat()
+for _i, (_typ, _val, _at) in enumerate([
+        ("sleep_start", 0, _yday + " 23:40"),
+        ("sleep_end", 0, _today + " 06:50"),
+        ("activity", 35, _today + " 09:10")]):
+    call("/api/v1/records", FAM, {"user_id": "u-elder", "type": _typ, "value": _val,
+                                  "occurred_at": _at, "client_id": "tz-%s" % _i}, method="POST")
+_c9, _rt2 = call("/api/v1/routine?days=3", FAM)
+_rows = {d.get("date"): d for d in (_rt2 or {}).get("daily", [])}
+_y, _t = _rows.get(_yday, {}), _rows.get(_today, {})
+_tz_ok = (_y.get("bedtime") == "23:40" and _t.get("wake_at") == "06:50"
+          and _t.get("sleep_minutes") == 430 and "起床偏晚" not in (_t.get("anomalies") or []))
+check("作息按本地墙钟聚合", _c9 == 200 and _tz_ok,
+      "昨入睡=%s 今起床=%s 睡眠=%s 异常=%s" % (_y.get("bedtime"), _t.get("wake_at"),
+                                              _t.get("sleep_minutes"), _t.get("anomalies")))
 
 print("=" * 74)
 for name, ok, detail in OUT:
