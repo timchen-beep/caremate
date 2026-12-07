@@ -140,7 +140,7 @@
 | `server/deploy/entrypoint.sh` | 容器入口——开服前先自检并把问题说成人话，崩了按退避自动重起，答辩现场不用人盯着日志。 |
 | `server/deploy/setup.sh` | 服务器一键部署：装依赖、建账号目录、生成/复用 .env 令牌、systemd、可选 Caddy、自检 |
 | `server/docs/HARDWARE.md` | 硬件接入：香橙派/树莓派/ESP32 分工、接线、topic 表 |
-| `server/evidence-验收汇总.md` | 十套验收的汇总证据：命令、时间、通过数（由 tools/collect_evidence.py 生成） |
+| `server/evidence-验收汇总.md` | CareMate 验收汇总（2026-12-07） |
 | `server/firmware/esp32_node.ino` | ESP32 传感器节点：读 LD2410C 雷达并上报 presence，收告警按语义表点灯/蜂鸣（不含业务判断） |
 | `server/server.py` | CareMate 云端唯一服务：规则展开、实例物化、状态迁移、升级链调度（到点 notified→2 分钟 escalated→5 分钟再提醒家属→15 分钟 missed）、统计、备份、页面路由、端云同步三接口（零第三方依赖） |
 | `server/start-caremate.bat` | 开机/登录时静默拉起 CareMate 后端（配合 Tailscale Funnel 提供固定公网地址） |
