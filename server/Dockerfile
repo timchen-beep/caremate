@@ -14,6 +14,8 @@ RUN useradd -r -u 10001 -m -d /home/caremate caremate \
 
 WORKDIR /opt/caremate
 COPY --chown=caremate:caremate . /opt/caremate
+# 入口脚本要有执行位：Windows 上 git 检出常常丢掉 +x，这里补一次
+RUN chmod +x /opt/caremate/deploy/entrypoint.sh
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -29,4 +31,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request,sys; \
 sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"
 
-CMD ["python", "server.py", "--host", "0.0.0.0", "--port", "8000"]
+# 入口脚本先做自检（库目录可写、端口没被占、配对码够长），失败时把人话原因打出来再退出；
+# 想让它崩了自动重起，把下面 CMD 换成 ["restart-in-loop"]（docker run 没有 restart 策略时用）。
+ENTRYPOINT ["/opt/caremate/deploy/entrypoint.sh"]
+CMD ["serve"]
