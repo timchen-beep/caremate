@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（177 个）
+# 文件索引（180 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -64,6 +64,7 @@
 | `docs/云部署.md` | 上云部署完整手册：选机、无域名/有域名两条路、令牌、systemd、HTTPS、备份、防火墙、排错 |
 | `docs/固定域名上线_Cloudflare隧道.md` | 把本机 CareMate 服务挂到固定域名的操作手册（Cloudflare 命名隧道），含每步命令与排错 |
 | `docs/固定域名上线_Tailscale.md` | 用 Tailscale Funnel 给本机 CareMate 一个固定公网地址（免域名、免服务器），含实测步骤与排错 |
+| `docs/备份与恢复.md` | 备份与恢复怎么做、演练结果是多少、真出事按哪几步回滚 |
 | `docs/契约_手机端对接_v0.1.md` | 手机端与后端的接口契约回执：七条接口逐条确认与差异说明 |
 | `docs/客户端框架说明.md` | 回答"4.1 到底是 Flutter 还是 Qt"：章节归属、交付物、两套代码各自定位、以及为什么最终统一到 Qt |
 | `docs/按4.1架构改造计划.md` | 按 4.1 架构图（端上主副本 + 端上调度）改造的实施计划：目标、与现状的 5 处差异、分步清单、已踩的坑 |
@@ -167,6 +168,7 @@
 | `server/web/sw.js` | Service Worker：缓存静态页，让老人端可离线打开 |
 | `tools/README.md` | tools/ 下每个脚本干什么、什么时候跑、失败怎么读；改完代码一律先 verify_all 再 publish |
 | `tools/audit_branches.py` | 逐分支静态体检：乱码/缺作用头/语法错/过期数字/写死令牌/失效链接/文件被截断，输出清单供逐条修 |
+| `tools/backup_offsite.py` | 把线上 SQLite 热备到另一个位置（U 盘、NAS、另一台机器），带校验和与清单，可定期跑 |
 | `tools/cloudflared-config.yml.template` | Cloudflare 命名隧道（固定域名）配置模板：本机服务 → 你自己的域名，重启不变 |
 | `tools/collect_evidence.py` | 跑全部套件并把结果汇总成一份 markdown 证据文件（自动定位仓库、缺套件就报错，不再产出"0/0 通过"的假证据） |
 | `tools/demo_preflight.py` | 演示前一条命令自检云端实例（健康、四个页面、数据是否齐全、未确认告警），任何硬项失败就退出码 1 |
@@ -175,6 +177,7 @@
 | `tools/merge_from_branches.py` | 按"分支迭代、main 定期合并"的流程，把 web / qt 分支的成果合并回 main（按归属路径拉取，验证后提交推送） |
 | `tools/publish.py` | 一条命令发布：先全量验证，再逐文件提交（说明取自文件自己的「作用」注释），最后推送并等 CI |
 | `tools/push_helper.py` | 推送助手：代理没开时先试直连，最后给出"代理未启动"的明确提示，而不是干等 5 分钟 |
+| `tools/restore_drill.py` | 拿最新一份备份真起一次服务，量出恢复耗时（RTO），证明备份能用而不只是"存在" |
 | `tools/rotate_tokens.py` | 生成随机令牌与配对码并写入 server/.env（已被 .gitignore 忽略），供上公网时替换演示值 |
 | `tools/sample_p95.py` | 一键取 P95 真实样本：干净端口 + 临时库 → 建 40 秒后的计划 → 等调度器派发 → 打印派发延迟 |
 | `tools/seed_demo_cloud.py` | 演示前把云端实例的数据补到能看的状态（确认旧告警、补一条喝水计划、补三条记录），可重复执行 |
