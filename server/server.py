@@ -26,6 +26,7 @@ TOKEN_DEFAULTS = {
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import v1_adapter
@@ -50,14 +51,39 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.0.2"          # 2026-11-29 暂停端到端
+VERSION = "1.1.0"          # 2026-12-07 同步日志/设备会话/作息本地时区/告警整批确认/队列指标
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
     "2026-11-25 server-allow-reuse-address",
     "2026-11-25 outbox-cap-2000",
     "2026-11-29 plan-pause-end-to-end",
+    "2026-12-05 empty-token-guard",
+    "2026-12-05 tls-serving",
+    "2026-12-07 sync-log-api",
+    "2026-12-07 device-sessions",
+    "2026-12-07 routine-local-tz",
+    "2026-12-07 alarms-ack-all",
+    "2026-12-07 outbox-queue-metrics",
 ]
+
+
+def _build_tag(path):
+    """返回 "内容哈希@文件时间"，用来判断线上跑的到底是哪一份文件。
+
+    以前只能靠"版本号 + 手动记"判断部署新旧，出过一次"页面新、后端旧"的乌龙；
+    这个值直接说明进程加载的那份 server.py 是哪一个。
+    """
+    try:
+        with open(path, "rb") as fh:
+            digest = hashlib.sha1(fh.read()).hexdigest()[:8]
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(path)))
+        return "%s@%s" % (digest, stamp)
+    except Exception:  # pragma: no cover - 文件不可读时不影响服务
+        return "unknown"
+
+
+BUILD = _build_tag(os.path.abspath(__file__)) if "__file__" in globals() else "unknown"
 TICK = 30  # 调度器扫描间隔（秒），文档 4.2.3
 
 BASE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
@@ -2320,13 +2346,14 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/v1/health":
             zone = tzinfo()  # 先解析一次，_TZ_STATE 才有值
             return self.json(200, {"ok": True, "time": iso(utc_now()), "version": VERSION,
+                                    "build": BUILD,
                                     "mode": CONFIG["mode"], "scheduler": CONFIG["scheduler"],
                                     "tz": CONFIG["tz"], "tz_source": _TZ_STATE["source"],
                                     "tz_note": _TZ_STATE["note"],
                                     "utc_offset_min": int(zone.utcoffset(utc_now()).total_seconds() // 60)})
         if p == "/api/v1/version":
             return self.json(200, {
-                "version": VERSION, "api": "v1", "mode": CONFIG["mode"],
+                "version": VERSION, "build": BUILD, "api": "v1", "mode": CONFIG["mode"],
                 "model": ["plan", "occurrence", "event", "record"],
                 "states": list(STATES),
                 "thresholds": {"t1": CONFIG["th1"], "t2": CONFIG["th2"], "t3": CONFIG["th3"],
