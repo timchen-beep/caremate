@@ -247,7 +247,37 @@ def check_doc_counts():
                     n = int(m.group(1))
                     if n != expected_items:
                         problems.append("%s:%d 写 %d 项（应 %d）" % (rel, no, n, expected_items))
-    record("文档数字一致（套数/项数）", not problems, "；".join(problems[:3]) or "一致")
+    # 版本号：server.py 的 VERSION 必须等于 docs/版本与变更记录.md 最上面那条
+    # 为什么要管：这轮真踩过"云上跑 1.0.2、仓库已经 1.1.0，health 也照常 200"的坑，
+    # 版本号不跟文档走就没人能一眼看出部署是不是最新的。
+    version = ""
+    src = os.path.join(ROOT, "server", "server.py")
+    if os.path.isfile(src):
+        with io.open(src, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r'VERSION\s*=\s*"([0-9][0-9.]*)"', line)
+                if m:
+                    version = m.group(1)
+                    break
+    if not version:
+        problems.append("server/server.py 里没找到 VERSION")
+    log = os.path.join(ROOT, "docs", "版本与变更记录.md")
+    if not os.path.isfile(log):
+        problems.append("缺 docs/版本与变更记录.md")
+    else:
+        top = ""
+        with io.open(log, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"##\s+(\d+\.\d+\.\d+)", line)
+                if m:
+                    top = m.group(1)
+                    break
+        if not top:
+            problems.append("变更记录里没有 `## 1.2.3` 形式的标题")
+        elif version != top:
+            problems.append("server.py VERSION=%s 与变更记录最新 %s 不一致" % (version, top))
+    record("文档数字一致（套数/项数/版本）", not problems,
+           "；".join(problems[:3]) or "一致，VERSION=%s" % (version or "?"))
 
 
 # ---------------------------------------------------------------- 构建引用一致
