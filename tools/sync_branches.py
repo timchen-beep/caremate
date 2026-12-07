@@ -50,7 +50,8 @@ BRANCHES = ["web", "qt"]
 ITER_BRANCHES = {"web", "qt"}
 TOOL_FILES = ["tools/verify_all.py", "tools/publish.py", "tools/gen_index.py",
               "tools/sample_p95.py", "tools/collect_evidence.py", "tools/audit_branches.py",
-              "tools/rotate_tokens.py", "tools/README.md"]
+              "tools/rotate_tokens.py", "tools/snapshot_demo.py", "tools/restore_demo.py",
+              "tools/README.md"]
 SYNC = [
     ("server/server.py", "server.py"),
     ("server/v1_adapter.py", "v1_adapter.py"),
