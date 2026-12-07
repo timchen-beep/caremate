@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 17 项（含同步日志/会话/作息/作息时区回归）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 18 项（含同步日志/会话/作息/作息时区回归/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -233,6 +233,17 @@ _tz_ok = (_y.get("bedtime") == "23:40" and _t.get("wake_at") == "06:50"
 check("作息按本地墙钟聚合", _c9 == 200 and _tz_ok,
       "昨入睡=%s 今起床=%s 睡眠=%s 异常=%s" % (_y.get("bedtime"), _t.get("wake_at"),
                                               _t.get("sleep_minutes"), _t.get("anomalies")))
+
+# ---- 告警整批确认：积压十几条时，家属不该一条条点 ----
+_c10, _al = call("/api/v1/alarms", FAM)
+_items = (_al or {}).get("items", []) if isinstance(_al, dict) else (_al or [])
+_before = len([a for a in _items if not a.get("acked_at")])
+_c11, _ack = call("/api/v1/alarms/ack", FAM, {"all": True}, method="POST")
+_c12, _al2 = call("/api/v1/alarms", FAM)
+_items2 = (_al2 or {}).get("items", []) if isinstance(_al2, dict) else (_al2 or [])
+_after = len([a for a in _items2 if not a.get("acked_at")])
+check("告警可整批标为已读", _c11 == 200 and _after == 0 and isinstance((_ack or {}).get("acked"), int),
+      "未读 %d 条 → 整批确认后 %d 条（acked=%s）" % (_before, _after, (_ack or {}).get("acked")))
 
 print("=" * 74)
 for name, ok, detail in OUT:
