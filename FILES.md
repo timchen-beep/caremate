@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（180 个）
+# 文件索引（184 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -67,6 +67,7 @@
 | `docs/备份与恢复.md` | 备份与恢复怎么做、演练结果是多少、真出事按哪几步回滚 |
 | `docs/契约_手机端对接_v0.1.md` | 手机端与后端的接口契约回执：七条接口逐条确认与差异说明 |
 | `docs/客户端框架说明.md` | 回答"4.1 到底是 Flutter 还是 Qt"：章节归属、交付物、两套代码各自定位、以及为什么最终统一到 Qt |
+| `docs/容器与快照与断网兜底.md` | 容器、快照与断网兜底 |
 | `docs/按4.1架构改造计划.md` | 按 4.1 架构图（端上主副本 + 端上调度）改造的实施计划：目标、与现状的 5 处差异、分步清单、已踩的坑 |
 | `docs/接口与指标口径.md` | 接口与指标口径：前缀、两族划分、event_id 归属、时间双字段、格式约定、P95 口径与复现 |
 | `docs/接口冻结清单_给AG1.md` | 给 AG1（陪伴 agent + App）的云端接口冻结清单：哪些已经定死、哪些本次新增、端上要改哪几行、怎么自己验，避免联调时反复问。 |
@@ -136,6 +137,7 @@
 | `server/deploy/caremate.service` | systemd 单元：以单进程跑后端（多进程会有两个调度循环） |
 | `server/deploy/compose-tls.yml` | 只在“容器里直接跑 HTTPS”这条验证路径上用；正常演示不要带这个文件。 |
 | `server/deploy/docker-compose.yml` | CareMate 后端容器编排（本地/答辩机兜底，对应第二阶段计划 W4）。 |
+| `server/deploy/entrypoint.sh` | 容器入口——开服前先自检并把问题说成人话，崩了按退避自动重起，答辩现场不用人盯着日志。 |
 | `server/deploy/setup.sh` | 服务器一键部署：装依赖、建账号目录、生成/复用 .env 令牌、systemd、可选 Caddy、自检 |
 | `server/docs/HARDWARE.md` | 硬件接入：香橙派/树莓派/ESP32 分工、接线、topic 表 |
 | `server/evidence-验收汇总.md` | 十套验收的汇总证据：命令、时间、通过数（由 tools/collect_evidence.py 生成） |
@@ -149,7 +151,7 @@
 | `server/test_auto_scheduler.py` | 调度器手动验证脚本：不碰页面也能自己升级（开发用） |
 | `server/test_bridge.py` | 验证 MQTT 桥的上行（订阅 home/sensor/presence → POST /api/v1/sensor/presence）与防回环，不用真的装 mosquitto |
 | `server/test_contract.py` | 契约验收 18 项：鉴权、from/to、事件提交幂等、数组/信封、错误码 |
-| `server/test_extra.py` | 新增能力 17 项（含同步日志/会话/作息/作息时区回归）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口 |
+| `server/test_extra.py` | 新增能力 18 项（含同步日志/会话/作息/作息时区回归/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口 |
 | `server/test_p2.py` | 令牌与权限 9 项：配对换令牌、越权访问、一次性规则、角色边界 |
 | `server/test_steps.py` | 交互 7 项：呼救、5 秒撤销、记录撤销留痕、久未活动、专注模式页 |
 | `server/test_sync.py` | 端云同步验收 5 项：批量上行、幂等去重、越权拒绝、回灌游标、端侧告警 |
@@ -177,9 +179,11 @@
 | `tools/merge_from_branches.py` | 按"分支迭代、main 定期合并"的流程，把 web / qt 分支的成果合并回 main（按归属路径拉取，验证后提交推送） |
 | `tools/publish.py` | 一条命令发布：先全量验证，再逐文件提交（说明取自文件自己的「作用」注释），最后推送并等 CI |
 | `tools/push_helper.py` | 推送助手：代理没开时先试直连，最后给出"代理未启动"的明确提示，而不是干等 5 分钟 |
+| `tools/restore_demo.py` | 把演示快照还原成一个能跑的库，并可选地真起一次服务自检——证明"这份快照能用"，而不只是"存在"。 |
 | `tools/restore_drill.py` | 拿最新一份备份真起一次服务，量出恢复耗时（RTO），证明备份能用而不只是"存在" |
 | `tools/rotate_tokens.py` | 生成随机令牌与配对码并写入 server/.env（已被 .gitignore 忽略），供上公网时替换演示值 |
 | `tools/sample_p95.py` | 一键取 P95 真实样本：干净端口 + 临时库 → 建 40 秒后的计划 → 等调度器派发 → 打印派发延迟 |
 | `tools/seed_demo_cloud.py` | 演示前把云端实例的数据补到能看的状态（确认旧告警、补一条喝水计划、补三条记录），可重复执行 |
+| `tools/snapshot_demo.py` | 把当前数据库热备成一份「演示快照」目录（库 + 清单 + 校验和），断网现场直接换库开演。 |
 | `tools/sync_branches.py` | 一条命令把 main 的服务端核心同步到两条迭代分支（web / qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送 |
 | `tools/verify_all.py` | 一键全量验证：截断守卫 + 二进制魔数 + 语法 + 起服务 + 全部套件 + 产物卫生 + 四个页面 HTTP 检查（可选 flutter analyze） |
