@@ -1,9 +1,9 @@
 #!/bin/sh
 # 作用：容器入口——开服前先自检并把问题说成人话，崩了按退避自动重起，答辩现场不用人盯着日志。
 # 用法（镜像里已设为 ENTRYPOINT）：
-#   docker run ... caremate/server:1.0.2                  → 默认 serve
-#   docker run ... caremate/server:1.0.2 restart-in-loop   → 后台常驻，崩了自动拉起
-#   docker run --rm ... caremate/server:1.0.2 preflight    → 只做自检，不进服务
+#   docker run ... caremate/server:1.1.0                  → 默认 serve
+#   docker run ... caremate/server:1.1.0 restart-in-loop   → 后台常驻，崩了自动拉起
+#   docker run --rm ... caremate/server:1.1.0 preflight    → 只做自检，不进服务
 # 兼容旧写法：第一个参数是 python / server.py 时原样执行（老的 compose command 不用改）。
 set -eu
 
