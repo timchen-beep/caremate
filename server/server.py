@@ -50,7 +50,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.33.4"          # 2026-11-29 暂停端到端
+VERSION = "1.33.5"          # 2026-11-29 暂停端到端
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -2828,7 +2828,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(422, {"error": str(e)})
 
         if p == "/api/v1/alarms/ack":
+            # 单条 {"id": "..."}，或整批 {"all": true}：积压十几条时家属不该一条条点，
+            # 满屏红字反而看不出哪条是新的。
             with _lock, connect() as conn:
+                if body.get("all"):
+                    cur = conn.execute("UPDATE alarms SET acked_at=? WHERE user_id=? AND acked_at=''",
+                                       (iso(utc_now()), target))
+                    return self.json(200, {"acked": cur.rowcount, "all": True})
                 conn.execute("UPDATE alarms SET acked_at=? WHERE id=? AND user_id=?",
                              (iso(utc_now()), body.get("id", ""), target))
             return self.json(200, {"acked": body.get("id")})
