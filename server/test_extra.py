@@ -245,6 +245,18 @@ _after = len([a for a in _items2 if not a.get("acked_at")])
 check("告警可整批标为已读", _c11 == 200 and _after == 0 and isinstance((_ack or {}).get("acked"), int),
       "未读 %d 条 → 整批确认后 %d 条（acked=%s）" % (_before, _after, (_ack or {}).get("acked")))
 
+# ---- 队列指标：断网久了，能不能从外面看出 outbox 积压 ----
+_c13, _m = call("/api/v1/metrics?days=1", FAM)
+_q = (_m or {}).get("queue", {})
+check("metrics 暴露队列深度/上限/丢弃数", _c13 == 200 and isinstance(_q.get("depth"), int)
+      and (_q.get("max") or 0) > 0 and isinstance(_q.get("dropped"), int),
+      "depth=%s max=%s dropped=%s" % (_q.get("depth"), _q.get("max"), _q.get("dropped")))
+_c14, _d = call("/api/v1/outbox/drain", FAM, {}, method="POST")
+_c15, _m2 = call("/api/v1/metrics?days=1", FAM)
+_q2 = (_m2 or {}).get("queue", {})
+check("排空待发队列后深度归零", _c14 == 200 and _q2.get("depth") == 0,
+      "drained=%s depth=%s" % ((_d or {}).get("delivered"), _q2.get("depth")))
+
 print("=" * 74)
 for name, ok, detail in OUT:
     print("%-28s | %s | %s" % (name, "PASS" if ok else "FAIL", detail))
