@@ -337,14 +337,15 @@
     <div class="panel">
       <h2>设备会话 <span class="sub" id="sessionSub"></span></h2>
       <table>
-        <thead><tr><th>设备</th><th>绑定老人</th><th>创建</th><th>到期</th><th>状态</th></tr></thead>
-        <tbody id="sessionRows"><tr><td colspan="5">点「刷新」后加载…</td></tr></tbody>
+        <thead><tr><th>设备</th><th>绑定老人</th><th>创建</th><th>到期</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody id="sessionRows"><tr><td colspan="6">点「刷新」后加载…</td></tr></tbody>
       </table>
       <div class="button-row">
         <button class="btn line" id="btnRevokeOthers"><span class="lang zh">下线其它设备</span><span class="lang en">Sign out others</span></button>
       </div>
-      <div class="hint">来自 <code>/api/v1/sessions</code>；令牌只显示前 3 位 + 后 2 位。
-        「下线其它设备」清掉除当前这条以外的全部会话——令牌泄露时的应急动作。</div>
+      <div class="hint">来自 <code>/api/v1/sessions</code>；令牌只显示前 3 位 + 后 2 位，页面拿不到完整令牌。
+        每行「下线」只断那一台（按 sid 匹配）；「下线其它设备」清掉除当前这条以外的全部会话——令牌泄露时的应急动作。
+        已过期与 90 天没续期的会话由服务端每小时自动清一次，也可 <code>python server.py --prune-sessions</code> 手动跑。</div>
     </div>
     <div class="panel">
       <h2>用配对码换令牌 <span class="sub">文档 4.2.7：不发账号密码</span></h2>
@@ -419,6 +420,9 @@ const STATE = {
   notified: ["已到点", "warn"], escalated: ["已升级", "bad"], snoozed: ["稍后提醒", "warn"]
 };
 const KIND = { medication: "用药", water: "饮水", activity: "活动", meal: "餐食" };
+// 告警类型的中文名：sos/inactivity 由调度器与手机上报产生，routine 来自作息异常巡检
+const ALARM_KIND = { sos: "呼救", inactivity: "久未活动", escalated: "升级未确认",
+                     missed: "未确认", routine: "作息异常", community: "社区上报" };
 const RULE = { daily: "每天", weekly: "指定星期", interval: "隔 N 天", monthly: "每月某日",
                course: "疗程", mealOffset: "餐前/餐后" };
 const RTYPE = { water: "饮水", activity: "活动", diet: "饮食", sleep_start: "入睡", sleep_end: "起床", mood: "情绪" };
@@ -465,6 +469,25 @@ $("btnRevokeOthers").onclick = async () => {
     renderCloudOps();
   } catch (e) { msg($("syncSub"), "下线失败：" + e.message, "bad"); }
 };
+
+// 单台设备下线：表格是每次渲染重写的，所以用事件委托而不是逐行绑 onclick
+$("sessionRows").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-sid]");
+  if (!btn) return;
+  const sid = btn.getAttribute("data-sid");
+  if (!sid) return;
+  btn.disabled = true;
+  try {
+    const r = await api("/api/v1/sessions/revoke", { method: "POST",
+      body: JSON.stringify({ sid }) });
+    msg($("syncSub"), (r.revoked || 0) ? "已下线这台设备" : "没找到这台设备（可能已被清掉）",
+        (r.revoked || 0) ? "ok" : "bad");
+    renderCloudOps();
+  } catch (e) {
+    msg($("syncSub"), "下线失败：" + e.message, "bad");
+    btn.disabled = false;
+  }
+});
 
 // 陪伴分区：换设备 / 点重新读取都重新拉一次快照
 $("compDev").onchange = () => { compDevice = $("compDev").value; renderCompanion(); };
@@ -562,7 +585,7 @@ async function renderAlerts() {
 function renderAlarms(items) {
   $("alarmCount").textContent = "共 " + items.length + " 条";
   $("alarmRows").innerHTML = items.length ? items.map((a) =>
-    "<tr><td>" + esc(a.created_local || String(a.created_at).replace("T", " ")) + "</td><td>" + esc(a.kind) + "</td>" +
+    "<tr><td>" + esc(a.created_local || String(a.created_at).replace("T", " ")) + "</td><td>" + esc(ALARM_KIND[a.kind] || a.kind) + "</td>" +
     "<td>" + esc(a.level) + "</td><td>" + esc(a.message) + "</td>" +
     "<td>" + (a.acked_at ? '<span class="pill idle">已读</span>' : '<span class="pill bad">待处理</span>') + "</td>" +
     '<td><button class="btn tiny line" data-ack="' + esc(a.id) + '">标为已读</button></td></tr>'
@@ -788,10 +811,14 @@ async function renderCloudOps() {
       "<tr><td>" + esc(i.label || "未命名") + " · " + esc(i.token || "") + "</td><td>" +
       esc(i.elder_id || "") + "</td><td>" + esc(i.created_local || "") + "</td><td>" +
       esc(i.expires_local || "") + "</td><td>" +
-      (i.current ? "当前这台" : i.expired ? "已过期" : "有效") + "</td></tr>").join("") ||
-      '<tr><td colspan="5">没有配对会话：手机走 /v1/pair 之后会出现在这里</td></tr>';
+      (i.current ? "当前这台" : i.expired ? "已过期" : "有效") + "</td><td>" +
+      // 单台下线：只发 sid（令牌的 sha1 前 12 位），页面永远拿不到完整令牌
+      (i.current ? '<span class="pill idle">在用</span>'
+        : '<button class="btn tiny line" data-sid="' + esc(i.sid || "") + '">下线</button>') +
+      "</td></tr>").join("") ||
+      '<tr><td colspan="6">没有配对会话：手机走 /v1/pair 之后会出现在这里</td></tr>';
   } catch (e) {
-    $("sessionRows").innerHTML = '<tr><td colspan="5">读取失败：' + esc(e.message) + "</td></tr>";
+    $("sessionRows").innerHTML = '<tr><td colspan="6">读取失败：' + esc(e.message) + "</td></tr>";
   }
 }
 
