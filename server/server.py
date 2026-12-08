@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.28.0"          # 2026-12-08 作息异常进告警/会话按 sid 下线/过期会话自动清理
+VERSION = "1.28.1"          # 2026-12-08 作息异常进告警/会话按 sid 下线/过期会话自动清理
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
