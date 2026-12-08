@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 24 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 23 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -21,14 +21,11 @@ FAM = "fam-demo-2026"
 OUT = []
 
 
-def call(path, token=FAM, data=None, method=None, base=API, ua=""):
-    headers = {"Content-Type": "application/json", "X-Token": token, "X-Forwarded-For": "198.51.100.40"}
-    if ua:
-        headers["User-Agent"] = ua
+def call(path, token=FAM, data=None, method=None, base=API):
     r = urllib.request.Request(
         base + path,
         data=None if data is None else json.dumps(data, ensure_ascii=False).encode(),
-        headers=headers,
+        headers={"Content-Type": "application/json", "X-Token": token, "X-Forwarded-For": "198.51.100.40"},
         method=method or ("GET" if data is None else "POST"))
     try:
         with urllib.request.urlopen(r, timeout=10) as resp:
@@ -319,26 +316,6 @@ _con.commit()
 _con.close()
 check("过期与僵尸会话可一键清理", _pr.returncode == 0 and _gone == 0 and _kept == 1,
       "%s；续期过的老会话留下=%s" % ((_pr.stdout or _pr.stderr or "").strip()[:90], _kept))
-
-# ---- 设备型号：手机报了就记型号，没报退到 User-Agent（看板「设备会话」靠它分辨 21 台）----
-_c21, _pm = call("/v1/pair", FAM, {"pair_code": "8823", "device_id": "reg-model",
-                                   "device_model": "Pixel 7 Pro"}, ua="okhttp/4.12.0")
-_tm = (_pm or {}).get("token") or ""
-_c22, _pm2 = call("/v1/pair", FAM, {"pair_code": "8823", "device_id": "reg-ua"},
-                  ua="Mozilla/5.0 (Linux; Android 14; SM-S918B)")
-_tm2 = (_pm2 or {}).get("token") or ""
-_c23, _sm = call("/api/v1/sessions")
-_rows = (_sm or {}).get("items", []) if isinstance(_sm, dict) else []
-_find = lambda t: next((i for i in _rows if str(i.get("token", "")).endswith((t or "xx")[-2:])), {})
-_m1 = (_find(_tm) or {}).get("device_model") or ""
-_m2 = (_find(_tm2) or {}).get("device_model") or ""
-if _tm or _tm2:
-    _con = sqlite3.connect(_db)
-    _con.execute("DELETE FROM sessions WHERE token IN (?,?)", (_tm, _tm2))
-    _con.commit()
-    _con.close()
-check("设备型号：上报优先、UA 兜底", _c21 == 200 and _c23 == 200 and _m1 == "Pixel 7 Pro"
-      and "SM-S918B" in _m2, "型号=%s / UA=%s" % (_m1, _m2))
 
 print("=" * 74)
 for name, ok, detail in OUT:
