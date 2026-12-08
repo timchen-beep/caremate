@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（180 个）
+# 函数索引（178 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -154,7 +154,6 @@
 | `server/v1_adapter.py` | `_alarm` | 呼救/告警（occurrence_id 可空，source=manual） |
 | `server/v1_adapter.py` | `_companion_read` | GET 读快照（给家属看板），不带 device_id 时列设备 |
 | `server/v1_adapter.py` | `_companion_write` | PUT 上传 / DELETE 撤回 |
-| `server/v1_adapter.py` | `_device_model` | 设备型号——客户端显式上报优先，其次 X-Device-Model 头，最后退到 UA |
 | `server/v1_adapter.py` | `_ensure_row_seq` | 取某行序号；没有则分配一个（保证 since=0 时能拿到全量） |
 | `server/v1_adapter.py` | `_err` | 统一的 /v1 错误体——保留原来的 error 字符串（老端按字符串判）， |
 | `server/v1_adapter.py` | `_events` | 上报事件（单条或批量），去重 + 走 transition() |
@@ -164,7 +163,6 @@
 | `server/v1_adapter.py` | `_pair_refresh` | 会话滑动续期——旧令牌不变，只把 expires_at 往后推。 |
 | `server/v1_adapter.py` | `_plan_write` | 计划的 POST / PATCH / DELETE（rule 四种 → 本服务 times/weekdays/rule） |
 | `server/v1_adapter.py` | `_record_write` | 记录的 POST / PATCH（at 毫秒 → occurred_at 墙钟） |
-| `server/v1_adapter.py` | `_remember_model` | 会话第一次带型号的请求把型号补上（老会话也能回填，只写一次） |
 | `server/v1_adapter.py` | `_resolve_occurrence` | 端上 int64 occurrenceId → 本地 occurrence id |
 | `server/v1_adapter.py` | `_resolve_occurrence` | 端上算的 int64 occurrenceId → 本地 occurrences.id |
 | `server/v1_adapter.py` | `_sos_recent` | 60 秒内已经报过 sos 就不再报。 |

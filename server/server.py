@@ -484,7 +484,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id TEXT NOT NULL, elder_id TEXT NOT NULL,
     label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
-    refreshed_at TEXT NOT NULL DEFAULT '', device_model TEXT NOT NULL DEFAULT ''
+    refreshed_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sync_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -535,9 +535,6 @@ def migrate(conn):
     # 会话的"最近一次续期"：purge_sessions 按它判僵尸，老库补列后先按 created_at 兜底
     if "refreshed_at" not in cols("sessions"):
         conn.execute("ALTER TABLE sessions ADD COLUMN refreshed_at TEXT NOT NULL DEFAULT ''")
-    # 设备型号：手机端显式上报优先，否则退到 User-Agent；老库补列后由下一次请求回填
-    if "device_model" not in cols("sessions"):
-        conn.execute("ALTER TABLE sessions ADD COLUMN device_model TEXT NOT NULL DEFAULT ''")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_rec_client ON records (user_id, client_id)"
                  " WHERE client_id <> ''")
     if "created_at" not in cols("occurrences"):
@@ -796,7 +793,7 @@ def _mask_token(token):
 def list_sessions(user_id, current_token=""):
     with connect() as conn:
         rows = conn.execute(
-            "SELECT token,elder_id,label,created_at,expires_at,device_model FROM sessions"
+            "SELECT token,elder_id,label,created_at,expires_at FROM sessions"
             " WHERE user_id=? ORDER BY created_at DESC", (user_id,)).fetchall()
     out = []
     for r in rows:
@@ -804,8 +801,7 @@ def list_sessions(user_id, current_token=""):
         # 只露 sid，服务端收到 sid 后自己重算比对，前端拿不到任何可用的令牌。
         sid = hashlib.sha1((r["token"] or "").encode("utf-8")).hexdigest()[:12]
         out.append({"sid": sid, "token": _mask_token(r["token"]), "elder_id": r["elder_id"],
-                    "label": r["label"], "device_model": r["device_model"] or "",
-                    "created_at": r["created_at"],
+                    "label": r["label"], "created_at": r["created_at"],
                     "expires_at": r["expires_at"],
                     "created_local": local_str(r["created_at"], "%m-%d %H:%M"),
                     "expires_local": local_str(r["expires_at"], "%Y-%m-%d %H:%M"),
@@ -2864,17 +2860,10 @@ class Handler(BaseHTTPRequestHandler):
             token = "ses-" + secrets.token_urlsafe(24)
             expires = iso(utc_now() + timedelta(days=int(body.get("days", 30))))
             label = str(body.get("label", "照护者"))[:40]
-            # 设备型号：看板配对时浏览器只会给 UA，能看出系统与内核（例如
-            # "Windows NT 10.0; Win64; x64"），比"照护者"三个字有用。
-            model = str(body.get("device_model") or body.get("model") or "").strip()
-            if not model:
-                model = str(self.headers.get("User-Agent") or "").strip()
-            model = model[:80]
             with _lock, connect() as conn:
-                conn.execute("INSERT INTO sessions"
-                             " (token,user_id,elder_id,label,created_at,expires_at,device_model)"
-                             " VALUES (?,?,?,?,?,?,?)",
-                             (token, "u-family", elder["id"], label, iso(utc_now()), expires, model))
+                conn.execute("INSERT INTO sessions (token,user_id,elder_id,label,created_at,expires_at)"
+                             " VALUES (?,?,?,?,?,?)",
+                             (token, "u-family", elder["id"], label, iso(utc_now()), expires))
                 conn.execute("INSERT OR IGNORE INTO links (family_id,elder_id,can_edit,created_at)"
                              " VALUES (?,?,?,?)", ("u-family", elder["id"], 1, iso(utc_now())))
             return self.json(201, {"token": token, "elder_id": elder["id"], "name": elder["name"],
