@@ -82,6 +82,21 @@ docker compose logs -f caremate        # 看到「自检」那行就成了
 | 优雅退出 | `docker stop caremate` | ✅ **0.5 秒**，`ExitCode=0` |
 | 自愈（镜像内入口） | 起 `restart-in-loop` → 容器内给 `server.py` 发 SIGTERM | ✅ 日志「服务退出（退出码 0），1 秒后重起」→ 再「自检通过」→「已启动」，health 仍 200 |
 
+### 2026-12-08 晚再重建：tag 跟到 1.2.0，镜像内验证自愈
+
+`docker-compose.yml` 的 `image:` 从 `1.1.0` 改成 `1.2.0`，用仓库当前代码重建并复验（本机 8000 被 systemd/VBS 那套占着，所以容器映射到 8001）：
+
+| 验收项 | 命令 | 结果 |
+|---|---|---|
+| 构建 | `CAREMATE_PORT=8001 docker compose up -d --build` | ✅ `caremate/server:1.2.0`，178 MB，naming to `docker.io/caremate/server:1.2.0` |
+| 健康与版本 | `curl 127.0.0.1:8001/api/v1/health` | ✅ `Up (healthy)`，`version 1.2.0`、`build 66bd881d@2026-12-08T15:05:42Z` |
+| 自检（独立容器） | `docker run --rm -e CAREMATE_DB=/tmp/probe.db caremate/server:1.2.0 preflight` | ✅ 「自检通过：库=/tmp/probe.db 端口=8000 时区=Asia/Shanghai」；家属令牌为空只告警 |
+| 崩溃自愈 | 容器内 `os.kill(1, SIGTERM)` 让服务退出 | ✅ 约 10 秒内 `Up (healthy)` 自动拉起，日志重新出现「自检通过」与「已启动」 |
+| 优雅退出 | `docker stop caremate` | ✅ **0.8 秒**，`ExitCode=0`，日志「收到退出信号 15，正在收尾…」 |
+| 清理 | `docker rmi` 旧的 1.0.2 / 1.1.0 | ✅ 只剩 `caremate/server:1.2.0` 与基础镜像 `python:3.12-slim` |
+
+注意：`docker kill`（SIGKILL）在 Docker Desktop 上会被当成"手动停止"，`restart: unless-stopped` **不会**拉起；真正的进程崩溃（退出码非 0 或收到信号后退出）才会触发重启。要更强的自愈，用入口脚本的 `restart-in-loop`。
+
 冷构建仍未验证：本机 `python:3.12-slim` 已在本地，构建全程没联网；换机器请 `docker save/load` 搬镜像。
 
 ### 两个坑（都已在代码/文档里处理）
