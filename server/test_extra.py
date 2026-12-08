@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 18 项（含同步日志/会话/作息/作息时区回归/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 23 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -256,6 +256,55 @@ _c15, _m2 = call("/api/v1/metrics?days=1", FAM)
 _q2 = (_m2 or {}).get("queue", {})
 check("排空待发队列后深度归零", _c14 == 200 and _q2.get("depth") == 0,
       "drained=%s depth=%s" % ((_d or {}).get("delivered"), _q2.get("depth")))
+
+# ---- 作息异常进告警：家属不点进统计页，也应该在告警表看到「昨天 11:20 才起床」 ----
+# 巡检是小时级的，测试里不重启服务，所以直接按生产命令跑一次 routine_check
+_stamp = datetime.now().strftime("%H%M%S")
+call("/api/v1/records", FAM, {"user_id": "u-elder", "type": "sleep_start", "value": 0,
+                              "occurred_at": _yday + " 23:40",
+                              "client_id": "ra-%s" % _stamp}, method="POST")
+call("/api/v1/records", FAM, {"user_id": "u-elder", "type": "sleep_end", "value": 0,
+                              "occurred_at": _yday + " 11:20",
+                              "client_id": "rb-%s" % _stamp}, method="POST")
+_rc = subprocess.run([sys.executable, "-c",
+                      "import server; print(server.routine_check())"],
+                     cwd=BASE, capture_output=True, text=True,
+                     encoding="utf-8", errors="replace", timeout=60)
+_c16, _al3 = call("/api/v1/alarms", FAM)
+_items3 = (_al3 or {}).get("items", []) if isinstance(_al3, dict) else (_al3 or [])
+_routine = [a for a in _items3 if a.get("kind") == "routine"]
+check("作息异常写进告警表", _rc.returncode == 0 and _routine
+      and any("起床" in (a.get("message") or "") for a in _routine),
+      "巡检=%s 告警=%s" % ((_rc.stdout or "").strip(), [a.get("message") for a in _routine][:2]))
+
+# ---- 按 sid 下线单台设备：页面只拿得到 sid，绝不能拿完整令牌 ----
+_c17, _p2 = call("/v1/pair", "", {"pair_code": "8823", "device_id": "t-extra-sid"}, method="POST")
+_tok2 = (_p2 or {}).get("token") or ""
+_c18, _ses2 = call("/api/v1/sessions", _tok2)
+_mine = [i for i in (_ses2 or {}).get("items", []) if i.get("current")]
+_sid = (_mine or [{}])[0].get("sid") or ""
+_c19, _rv2 = call("/api/v1/sessions/revoke", _tok2, {"sid": _sid}, method="POST")
+_c20, _ = call("/api/v1/overview", _tok2)
+check("按 sid 下线单台设备", _c18 == 200 and len(_sid) == 12
+      and _c19 == 200 and (_rv2 or {}).get("revoked") == 1 and _c20 == 401,
+      "sid=%s revoked=%s 之后=%s" % (_sid, (_rv2 or {}).get("revoked"), _c20))
+
+# ---- 过期会话自动清理：换一次手机就多一条，不清理看板会积满测试残留 ----
+_db = os.environ.get("CAREMATE_DB") or os.path.join(BASE, "caremate.db")
+_con = sqlite3.connect(_db)
+_con.execute("INSERT OR REPLACE INTO sessions (token,user_id,elder_id,label,created_at,expires_at)"
+             " VALUES (?,?,?,?,?,?)",
+             ("ses-expired-reg", "u-family", "u-elder", "过期探针",
+              "2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z"))
+_con.commit()
+_con.close()
+_pr = subprocess.run([sys.executable, "server.py", "--prune-sessions"], cwd=BASE,
+                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+_con = sqlite3.connect(_db)
+_left = _con.execute("SELECT COUNT(*) FROM sessions WHERE token='ses-expired-reg'").fetchone()[0]
+_con.close()
+check("过期会话可一键清理", _pr.returncode == 0 and _left == 0,
+      (_pr.stdout or _pr.stderr or "").strip()[:120])
 
 print("=" * 74)
 for name, ok, detail in OUT:
