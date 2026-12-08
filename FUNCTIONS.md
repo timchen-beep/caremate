@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（176 个）
+# 函数索引（178 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -131,9 +131,11 @@
 | `server/server.py` | `prune_orphans` | 删掉"计划已经不存在"的实例（以及它们的同步映射）。 |
 | `server/server.py` | `prune_sync_log` | 只留最近 N 条，避免联调几天把库写大 |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
+| `server/server.py` | `purge_sessions` | 清掉过期会话与僵尸会话 |
 | `server/server.py` | `raise_alarm` | 生成一条告警：写库 + 入 outbox + 触发通知 |
 | `server/server.py` | `reset_data` | 清空业务数据（账号、绑定、令牌保留），演示库重来不用删文件 |
 | `server/server.py` | `revoke_sessions` | 下线会话——all=True 时清掉除当前这条以外的全部（令牌泄露时用） |
+| `server/server.py` | `routine_check` | 把「已经过完的整天」里算出来的作息异常落成告警 |
 | `server/server.py` | `scheduler_loop` | 后台调度线程，按 TICK 周期跑 scheduler_tick |
 | `server/server.py` | `scheduler_tick` | 每 30 秒扫一次到期实例——到点置 notified，迟到 THRESHOLD_1 置 escalated（通知家属），迟到 THRESHOLD_2 再发一条 level 3 告 |
 | `server/server.py` | `seed_demo_plans` | 写入三条演示计划（首次建库与 --reset-data --seed 共用） |
