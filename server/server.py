@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.1.0"          # 2026-12-07 同步日志/设备会话/作息本地时区/告警整批确认/队列指标
+VERSION = "1.2.0"          # 2026-12-08 作息异常进告警/会话按 sid 下线/过期会话自动清理
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -65,6 +65,9 @@ PATCHES = [
     "2026-12-07 routine-local-tz",
     "2026-12-07 alarms-ack-all",
     "2026-12-07 outbox-queue-metrics",
+    "2026-12-08 routine-alarms",
+    "2026-12-08 session-sid-revoke",
+    "2026-12-08 session-prune",
 ]
 
 
@@ -790,7 +793,10 @@ def list_sessions(user_id, current_token=""):
             " WHERE user_id=? ORDER BY created_at DESC", (user_id,)).fetchall()
     out = []
     for r in rows:
-        out.append({"token": _mask_token(r["token"]), "elder_id": r["elder_id"],
+        # sid 是令牌的 sha1 前 12 位：页面上要能"下线这一台"，但绝不能把完整令牌发给前端。
+        # 只露 sid，服务端收到 sid 后自己重算比对，前端拿不到任何可用的令牌。
+        sid = hashlib.sha1((r["token"] or "").encode("utf-8")).hexdigest()[:12]
+        out.append({"sid": sid, "token": _mask_token(r["token"]), "elder_id": r["elder_id"],
                     "label": r["label"], "created_at": r["created_at"],
                     "expires_at": r["expires_at"],
                     "created_local": local_str(r["created_at"], "%m-%d %H:%M"),
@@ -801,8 +807,20 @@ def list_sessions(user_id, current_token=""):
 
 
 # 函数 revoke_sessions：下线会话——all=True 时清掉除当前这条以外的全部（令牌泄露时用）
-def revoke_sessions(user_id, token="", keep_current=""):
+def revoke_sessions(user_id, token="", keep_current="", sid=""):
     with connect() as conn:
+        if sid:
+            # 按 sid 下线单台：只在自己名下的会话里找，找不到就如实回 0
+            rows = conn.execute("SELECT token FROM sessions WHERE user_id=?", (user_id,)).fetchall()
+            hits = [r["token"] for r in rows
+                    if hashlib.sha1((r["token"] or "").encode("utf-8")).hexdigest()[:12] == sid]
+            if not hits:
+                return {"revoked": 0, "scope": "sid"}
+            marks = ",".join("?" * len(hits))
+            cur = conn.execute("DELETE FROM sessions WHERE user_id=? AND token IN (%s)" % marks,
+                               tuple([user_id] + hits))
+            conn.commit()
+            return {"revoked": cur.rowcount, "scope": "sid"}
         if token:
             cur = conn.execute("DELETE FROM sessions WHERE user_id=? AND token=?", (user_id, token))
             conn.commit()
@@ -814,6 +832,27 @@ def revoke_sessions(user_id, token="", keep_current=""):
             cur = conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
         conn.commit()
     return {"revoked": cur.rowcount, "scope": "others" if keep_current else "all"}
+
+
+# 函数 purge_sessions：清掉过期会话与僵尸会话
+def purge_sessions(keep_days=90, now=None):
+    """会话表只增不减的话，换一次手机就多一条，云端实测两个月攒了 21 条，
+    看板「设备会话」一屏全是测试残留。两条规则：
+    - 已经过期（expires_at 早于现在）的：本来就用不了，直接删；
+    - 超过 keep_days 天没被续期过的：滑动续期会改写 expires_at，所以 created_at
+      一直很旧说明这台设备早就不用了。
+    固定令牌（users.token）不在 sessions 表里，不受影响。
+    """
+    now = now or utc_now()
+    keep_days = max(1, int(keep_days))
+    horizon = iso(now - timedelta(days=keep_days))
+    with connect() as conn:
+        expired = conn.execute("DELETE FROM sessions WHERE expires_at<>'' AND expires_at<?",
+                               (iso(now),)).rowcount
+        stale = conn.execute("DELETE FROM sessions WHERE created_at<?", (horizon,)).rowcount
+        conn.commit()
+        left = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
+    return {"expired": expired, "stale": stale, "left": left}
 
 
 # ================================================================ 规则展开（七种）
@@ -1303,6 +1342,8 @@ def raise_alarm(user_id, kind, level, occurrence, message):
 # ================================================================ 调度器（文档 4.2.3）
 # 函数 scheduler_tick：每 30 秒扫一次到期实例——到点置 notified，迟到 THRESHOLD_1 置 escalated（通知家属），迟到 THRESHOLD_2 再发一条 level 3 告警，迟到 THRESHOLD_3 置 missed；只有它能在无人操作时改状态
 OUTBOX_KEEP = 2000
+# 小时级巡检（作息告警、过期会话清理）上次执行的时间戳，monotonic 秒
+_OPS_LAST = [0.0]
 
 
 def _prune_outbox(conn):
@@ -1403,6 +1444,18 @@ def scheduler_tick(now=None):
         stats["inactivity"] = inactivity_check(now)
     except Exception as exc:  # noqa: BLE001
         print("[scheduler] 无动静检查出错：%s" % exc)
+    # 小时级巡检：作息异常按「整天」判，每 30 秒算一遍纯属浪费（每个老人都要扫一遍记录表）；
+    # 过期会话清理同样只需要小时级精度。第一次 tick 就会跑一次（_OPS_LAST 从 0 开始）。
+    if time.monotonic() - _OPS_LAST[0] >= 3600:
+        _OPS_LAST[0] = time.monotonic()
+        try:
+            stats["routine"] = routine_check(now)
+        except Exception as exc:  # noqa: BLE001
+            print("[scheduler] 作息检查出错：%s" % exc)
+        try:
+            stats["sessions_purged"] = purge_sessions()
+        except Exception as exc:  # noqa: BLE001
+            print("[scheduler] 过期会话清理出错：%s" % exc)
     return stats
 
 
@@ -1772,6 +1825,56 @@ def routine_summary(user_id, days=7):
             "note": "只用于家属看板提示，不做健康判断；数据来自手机端上报",
         },
     }
+
+
+# 作息异常 → 告警的级别：起床/入睡偏晚、夜间多动是"要打个电话问问"的级别（2），
+# 白天没有活动记录只是"今天可能没怎么动"（1），别拿它当紧急事件。
+ROUTINE_ALARM_LEVEL = {"起床偏晚": 2, "入睡偏晚": 2, "夜间多次活动": 2, "白天无活动记录": 1}
+
+
+# 函数 routine_check：把「已经过完的整天」里算出来的作息异常落成告警
+def routine_check(now=None, days=2):
+    """之前作息只在统计页算一遍给家属看，不进 alarms 表：看板顶部红条、长轮询、
+    `/api/v1/alarms` 全都没有它，家属不点进统计页就永远不知道老人这周早起晚睡。
+
+    两个口径写死在这里：
+    1. 只看「昨天及更早」——起床偏晚的判据是 9 点之后才起，上午刚过 9 点就报警等于催人，
+       等这一天过完再算，家属看到的是能核对的事实（几点睡、几点起）。
+    2. `occurrence` 用 `routine:<日期>:<类型>`，同一天同一类只报一次；`_alarm_once` 按
+       (occurrence, kind, level) 去重，所以每小时巡检也不会刷屏。
+    """
+    now = now or utc_now()
+    today = now.astimezone(tzinfo()).date().isoformat()
+    fired = 0
+    with connect() as conn:
+        elders = [r["id"] for r in conn.execute(
+            "SELECT id FROM users WHERE role='elder'").fetchall()]
+        for uid in elders:
+            try:
+                data = routine_summary(uid, days=days)
+            except Exception as exc:  # noqa: BLE001 - 一个老人算不出来不能拦住别的老人
+                print("[routine] 老人 %s 的作息聚合失败，跳过：%s" % (uid, exc))
+                continue
+            for day in data["daily"]:
+                if day["date"] >= today:
+                    continue
+                # 每条告警只带它自己相关的那个时刻，别把入睡和起床都塞给每一条
+                detail = {
+                    "起床偏晚": "起床 %s" % day["wake_at"] if day.get("wake_at") else "",
+                    "入睡偏晚": "入睡 %s" % day["bedtime"] if day.get("bedtime") else "",
+                    "夜间多次活动": "夜间活动 %d 次" % (day.get("night_wakes") or 0),
+                    "白天无活动记录": "当天没有活动记录",
+                }
+                for kind in day["anomalies"]:
+                    occurrence = "routine:%s:%s" % (day["date"], kind)
+                    extra = detail.get(kind) or ""
+                    message = "%s 作息异常：%s%s" % (day["date"][5:], kind,
+                                                     "（%s）" % extra if extra else "")
+                    if _alarm_once(conn, uid, "routine",
+                                   ROUTINE_ALARM_LEVEL.get(kind, 2), occurrence, message):
+                        fired += 1
+        conn.commit()
+    return fired
 
 
 # ================================================================ 指标
@@ -2788,10 +2891,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/v1/sessions/revoke":
             current = v1_adapter._token_of(self)
             want_token = (body.get("token") or "").strip() if isinstance(body, dict) else ""
-            if not want_token and not body.get("all"):
-                return self.json(422, {"error": "要么给 token，要么给 all=true"})
+            want_sid = (body.get("sid") or "").strip() if isinstance(body, dict) else ""
+            if not want_token and not want_sid and not body.get("all"):
+                return self.json(422, {"error": "要么给 sid（下线单台），要么给 all=true"})
             res = revoke_sessions(user["id"], token=want_token,
-                                  keep_current=current if body.get("all") else "")
+                                  keep_current=current if body.get("all") else "",
+                                  sid=want_sid)
             return self.json(200, dict(res, note="被下线的设备下次请求会拿到 401，需要重新配对"))
 
         if p == "/api/v1/alarm":
@@ -3085,6 +3190,8 @@ def main():
     ap.add_argument("--yes", action="store_true", help="确认执行破坏性操作（--reset-data 需要）")
     ap.add_argument("--prune-orphans", action="store_true",
                     help="删掉计划已不存在的实例（看板硬删计划留下的孤儿），启动时也会自动跑一次")
+    ap.add_argument("--prune-sessions", action="store_true",
+                    help="清掉已过期与超过 90 天没续期的配对会话（服务运行时每小时也会自动清一次）")
     ap.add_argument("--tls-cert", metavar="PEM",
                     help="HTTPS 证书链文件；配上 --tls-key 后服务以 https 提供")
     ap.add_argument("--tls-key", metavar="PEM", help="HTTPS 私钥文件（与 --tls-cert 配套）")
@@ -3100,6 +3207,11 @@ def main():
         return 0
     if args.prune_orphans:
         prune_orphans()
+        return
+    if args.prune_sessions:
+        res = purge_sessions()
+        print("会话清理：过期 %d 条、超过 90 天未续期 %d 条，剩余 %d 条"
+              % (res["expired"], res["stale"], res["left"]))
         return
     if args.backup:
         do_backup()
