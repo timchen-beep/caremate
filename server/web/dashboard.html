@@ -344,8 +344,6 @@
         <button class="btn line" id="btnRevokeOthers"><span class="lang zh">下线其它设备</span><span class="lang en">Sign out others</span></button>
       </div>
       <div class="hint">来自 <code>/api/v1/sessions</code>；令牌只显示前 3 位 + 后 2 位，页面拿不到完整令牌。
-        设备名下的小字是型号：手机在 <code>/v1/pair</code> 里带 <code>device_model</code>（或请求头
-        <code>X-Device-Model</code>）就显示型号，没带则退到浏览器/客户端自报的 User-Agent。
         每行「下线」只断那一台（按 sid 匹配）；「下线其它设备」清掉除当前这条以外的全部会话——令牌泄露时的应急动作。
         已过期与 90 天没续期的会话由服务端每小时自动清一次，也可 <code>python server.py --prune-sessions</code> 手动跑。</div>
     </div>
@@ -810,10 +808,7 @@ async function renderCloudOps() {
     const rows = s.items || [];
     $("sessionSub").textContent = rows.length ? rows.length + " 台" : "当前令牌是固定演示令牌";
     $("sessionRows").innerHTML = rows.map((i) =>
-      "<tr><td>" + esc(i.label || "未命名") + " · " + esc(i.token || "") +
-      // 型号：配对时上报的 device_model / X-Device-Model 头，都没有就退到 UA
-      (i.device_model ? '<div class="hint">' + esc(i.device_model) + "</div>" : "") +
-      "</td><td>" +
+      "<tr><td>" + esc(i.label || "未命名") + " · " + esc(i.token || "") + "</td><td>" +
       esc(i.elder_id || "") + "</td><td>" + esc(i.created_local || "") + "</td><td>" +
       esc(i.expires_local || "") + "</td><td>" +
       (i.current ? "当前这台" : i.expired ? "已过期" : "有效") + "</td><td>" +
