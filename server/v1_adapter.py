@@ -548,7 +548,10 @@ def _pair_refresh(handler, body):
                         "这是固定令牌，不会过期；续期只对配对换来的会话令牌有效",
                         retryable=False)
         expires = S.iso(S.utc_now() + timedelta(days=days))
-        conn.execute("UPDATE sessions SET expires_at=? WHERE token=?", (expires, token))
+        # refreshed_at 是"最近一次续期"：purge_sessions 按它判僵尸会话，
+        # 只改 expires_at 的话，一台续了一年的设备仍会被当成 90 天没用过删掉。
+        conn.execute("UPDATE sessions SET expires_at=?, refreshed_at=? WHERE token=?",
+                     (expires, S.iso(S.utc_now()), token))
         conn.commit()
     handler.json(200, {"token": token, "expires_at": expires, "days": days})
     return True
