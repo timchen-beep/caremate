@@ -274,6 +274,9 @@ def handle_get(handler, path, query):
     if not user:
         # 统一错误体：老端读 error 字符串，新端看 code/retryable，两个都在
         return _err(handler, 401, "auth", "令牌无效或已过期", retryable=False)
+    if user.get("session"):
+        # 老会话第一次带型号的请求把型号补上（只写一次），看板不用等重新配对
+        _remember_model(handler, _token_of(handler))
     elder = user.get("paired_elder") or user["id"]
     try:
         since = int(query.get("since") or 0)
@@ -385,6 +388,9 @@ def handle_body(handler, path, body, method):
     if not user:
         # 统一错误体：老端读 error 字符串，新端看 code/retryable，两个都在
         return _err(handler, 401, "auth", "令牌无效或已过期", retryable=False)
+    if user.get("session"):
+        # 老会话第一次带型号的请求把型号补上（只写一次），看板不用等重新配对
+        _remember_model(handler, _token_of(handler))
     elder = user.get("paired_elder") or user["id"]
 
     if path == "/v1/pair/refresh" and method == "POST":
@@ -464,6 +470,44 @@ def _token_of(handler):
     return token
 
 
+# 函数 _device_model：设备型号——客户端显式上报优先，其次 X-Device-Model 头，最后退到 UA
+def _device_model(handler, body=None):
+    """看板「设备会话」要能分清"这 21 条里哪台是哪台"。
+
+    手机端目前只报 device_id（多数是 "android-unknown" 或一个中文名），拿不到型号，
+    所以这里三条路都认：
+    1. body 里的 device_model / model / device_name（契约新增，最准，如 "Pixel 7"）；
+    2. 请求头 X-Device-Model（端上不方便改 body 时用）；
+    3. User-Agent（浏览器/HTTP 客户端总会带，至少能看出系统与内核）。
+    只用第一条非空值，最长 80 字，避免被塞超长串。
+    """
+    for key in ("device_model", "model", "device_name"):
+        val = str((body or {}).get(key) or "").strip()
+        if val:
+            return val[:80]
+    head = str(handler.headers.get("X-Device-Model") or "").strip()
+    if head:
+        return head[:80]
+    return str(handler.headers.get("User-Agent") or "").strip()[:80]
+
+
+# 函数 _remember_model：会话第一次带型号的请求把型号补上（老会话也能回填，只写一次）
+def _remember_model(handler, token, model=None):
+    if not token:
+        return
+    model = (model if model is not None else _device_model(handler)) or ""
+    if not model:
+        return
+    try:
+        with S.connect() as conn:
+            ensure_tables(conn)
+            conn.execute("UPDATE sessions SET device_model=? WHERE token=? AND device_model=''",
+                         (model[:80], token))
+            conn.commit()
+    except Exception:  # noqa: BLE001 - 补型号失败不能影响这次请求
+        pass
+
+
 # 事件上报限速：同一个令牌每分钟最多 CAREMATE_EVENT_RATE 条（默认 300）。
 # 手机端一轮最多发 200 条，正常永远打不到；打到了说明它在死循环重发同一批。
 _EVENT_HITS = {}
@@ -509,6 +553,8 @@ def _pair(handler, body):
     # 三种写法都认：pair_code（契约）、pairing_code（看板）、code（早期客户端）
     code = str(body.get("pair_code") or body.get("pairing_code") or body.get("code") or "").strip()
     device = str(body.get("device_id") or "android-unknown")[:64]
+    # 型号随配对一起存：看板「设备会话」里要能看出是哪台手机（拿不到就退到 UA）
+    model = _device_model(handler, body)
     with S.connect() as conn:
         ensure_tables(conn)
         row = conn.execute("SELECT * FROM users WHERE bind_code=? AND role='elder'",
@@ -518,12 +564,13 @@ def _pair(handler, body):
             return True
         token = "ses-" + _secrets.token_urlsafe(24)
         expires = S.iso(S.utc_now() + timedelta(days=30))
-        conn.execute("INSERT INTO sessions (token,user_id,elder_id,label,created_at,expires_at)"
-                     " VALUES (?,?,?,?,?,?)",
-                     (token, "u-family", row["id"], device, S.iso(S.utc_now()), expires))
+        conn.execute("INSERT INTO sessions"
+                     " (token,user_id,elder_id,label,created_at,expires_at,device_model)"
+                     " VALUES (?,?,?,?,?,?,?)",
+                     (token, "u-family", row["id"], device, S.iso(S.utc_now()), expires, model))
         conn.commit()
         cursor = current_seq(conn)
-    handler.json(200, {"token": token, "device_id": device, "cursor": cursor,
+    handler.json(200, {"token": token, "device_id": device, "device_model": model, "cursor": cursor,
                        "elder_id": row["id"], "elder_name": row["name"]})
     return True
 
@@ -552,6 +599,16 @@ def _pair_refresh(handler, body):
         # 只改 expires_at 的话，一台续了一年的设备仍会被当成 90 天没用过删掉。
         conn.execute("UPDATE sessions SET expires_at=?, refreshed_at=? WHERE token=?",
                      (expires, S.iso(S.utc_now()), token))
+        # 顺手补型号：续期是端上主动来的，型号可能比配对时更准（比如换了机型或首次带 UA）。
+        # 显式上报的型号直接覆盖（UA 已经可能是上一次兜底写的，别拿它挡住真型号）；
+        # 只带 UA 时仍然"空才写"，避免每次续期都翻动同一行。
+        explicit = str(body.get("device_model") or body.get("model")
+                       or body.get("device_name") or "").strip()[:80]
+        if explicit:
+            conn.execute("UPDATE sessions SET device_model=? WHERE token=?", (explicit, token))
+        else:
+            conn.execute("UPDATE sessions SET device_model=? WHERE token=? AND device_model=''",
+                         (_device_model(handler, body), token))
         conn.commit()
     handler.json(200, {"token": token, "expires_at": expires, "days": days})
     return True
