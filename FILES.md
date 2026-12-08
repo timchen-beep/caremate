@@ -152,7 +152,7 @@
 | `server/test_auto_scheduler.py` | 调度器手动验证脚本：不碰页面也能自己升级（开发用） |
 | `server/test_bridge.py` | 验证 MQTT 桥的上行（订阅 home/sensor/presence → POST /api/v1/sensor/presence）与防回环，不用真的装 mosquitto |
 | `server/test_contract.py` | 契约验收 18 项：鉴权、from/to、事件提交幂等、数组/信封、错误码 |
-| `server/test_extra.py` | 新增能力 23 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口 |
+| `server/test_extra.py` | 新增能力 24 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口 |
 | `server/test_p2.py` | 令牌与权限 9 项：配对换令牌、越权访问、一次性规则、角色边界 |
 | `server/test_steps.py` | 交互 7 项：呼救、5 秒撤销、记录撤销留痕、久未活动、专注模式页 |
 | `server/test_sync.py` | 端云同步验收 5 项：批量上行、幂等去重、越权拒绝、回灌游标、端侧告警 |
