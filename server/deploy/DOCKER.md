@@ -71,6 +71,19 @@ docker compose logs -f caremate        # 看到「自检」那行就成了
 | 优雅退出 | `docker stop caremate` | ✅ **0.6 秒**退出，`ExitCode=0`，日志打印「收到退出信号 15，正在收尾…」 |
 | 清库 | `docker exec caremate python server.py --reset-data --yes` | ✅ 六张业务表清零，事件表只留 `data_reset` |
 
+### 2026-12-08 重建：正式镜像里带新 `ENTRYPOINT`
+
+| 验收项 | 命令 | 结果 |
+|---|---|---|
+| 重建镜像 | `docker compose build` | ✅ `caremate/server:1.1.0`，178 MB；`apt-get …tzdata` 与 `useradd` 两层命中缓存，只重跑了 `COPY` 与 `chmod +x entrypoint.sh` |
+| 入口生效 | `CAREMATE_PORT=8001 docker compose up -d` | ✅ 日志首行「[caremate] 自检通过：库=/data/caremate.db 端口=8000 时区=Asia/Shanghai」，即镜像内 `ENTRYPOINT` 在跑，没挂任何代码 |
+| 版本与指纹 | `curl 127.0.0.1:8001/api/v1/health` | ✅ `version 1.1.0`、`build a136d4d2@2026-12-07T14:54:02Z`（`COPY` 保留源文件 mtime，与本地指纹一致） |
+| 四页与队列 | `/dashboard` `/app` `/kiosk` `/`、`/api/v1/metrics` | ✅ 200，63329 / 30793 / 7192 / 3747 字节；`queue={"depth":4,"dropped":0,"max":2000}` |
+| 优雅退出 | `docker stop caremate` | ✅ **0.5 秒**，`ExitCode=0` |
+| 自愈（镜像内入口） | 起 `restart-in-loop` → 容器内给 `server.py` 发 SIGTERM | ✅ 日志「服务退出（退出码 0），1 秒后重起」→ 再「自检通过」→「已启动」，health 仍 200 |
+
+冷构建仍未验证：本机 `python:3.12-slim` 已在本地，构建全程没联网；换机器请 `docker save/load` 搬镜像。
+
 ### 两个坑（都已在代码/文档里处理）
 
 1. **`docker stop` 原来会超时被 SIGKILL（退出码 137）**：容器里 python 是 PID 1，而 PID 1 对默认信号处置免疫，
