@@ -483,7 +483,8 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id TEXT NOT NULL, elder_id TEXT NOT NULL,
-    label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+    label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+    refreshed_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sync_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -531,6 +532,9 @@ def migrate(conn):
         conn.execute("ALTER TABLE records ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''")
     if "client_id" not in cols("records"):
         conn.execute("ALTER TABLE records ADD COLUMN client_id TEXT NOT NULL DEFAULT ''")
+    # 会话的"最近一次续期"：purge_sessions 按它判僵尸，老库补列后先按 created_at 兜底
+    if "refreshed_at" not in cols("sessions"):
+        conn.execute("ALTER TABLE sessions ADD COLUMN refreshed_at TEXT NOT NULL DEFAULT ''")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_rec_client ON records (user_id, client_id)"
                  " WHERE client_id <> ''")
     if "created_at" not in cols("occurrences"):
@@ -839,8 +843,9 @@ def purge_sessions(keep_days=90, now=None):
     """会话表只增不减的话，换一次手机就多一条，云端实测两个月攒了 21 条，
     看板「设备会话」一屏全是测试残留。两条规则：
     - 已经过期（expires_at 早于现在）的：本来就用不了，直接删；
-    - 超过 keep_days 天没被续期过的：滑动续期会改写 expires_at，所以 created_at
-      一直很旧说明这台设备早就不用了。
+    - 超过 keep_days 天没续期过的：判据是 refreshed_at（老库没有这列时为 created_at）。
+      不能只看 created_at —— 滑动续期只改 expires_at，一台续了一年、天天在用的设备
+      created_at 依然很旧，按 created_at 判会把它当僵尸删掉（本轮自查发现的 bug）。
     固定令牌（users.token）不在 sessions 表里，不受影响。
     """
     now = now or utc_now()
@@ -849,7 +854,9 @@ def purge_sessions(keep_days=90, now=None):
     with connect() as conn:
         expired = conn.execute("DELETE FROM sessions WHERE expires_at<>'' AND expires_at<?",
                                (iso(now),)).rowcount
-        stale = conn.execute("DELETE FROM sessions WHERE created_at<?", (horizon,)).rowcount
+        stale = conn.execute(
+            "DELETE FROM sessions WHERE expires_at>=? AND COALESCE(NULLIF(refreshed_at,''), created_at)<?",
+            (iso(now), horizon)).rowcount
         conn.commit()
         left = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
     return {"expired": expired, "stale": stale, "left": left}
@@ -1711,9 +1718,10 @@ def stats(user_id, days=7):
 ROUTINE_TYPES = ("sleep_start", "sleep_end", "activity", "water", "diet", "mood")
 
 
-def routine_summary(user_id, days=7):
+def routine_summary(user_id, days=7, now=None):
     days = max(1, min(int(days), 60))
-    today = utc_now().astimezone(tzinfo()).date()
+    now = now or utc_now()
+    today = now.astimezone(tzinfo()).date()
     start = today - timedelta(days=days - 1)
     since_utc = iso(datetime(start.year, start.month, start.day, tzinfo=tzinfo()))
     since_prefix = start.isoformat()   # 记录存本地墙钟，用日期前缀比，兼容两种写法
@@ -1851,7 +1859,7 @@ def routine_check(now=None, days=2):
             "SELECT id FROM users WHERE role='elder'").fetchall()]
         for uid in elders:
             try:
-                data = routine_summary(uid, days=days)
+                data = routine_summary(uid, days=days, now=now)
             except Exception as exc:  # noqa: BLE001 - 一个老人算不出来不能拦住别的老人
                 print("[routine] 老人 %s 的作息聚合失败，跳过：%s" % (uid, exc))
                 continue
