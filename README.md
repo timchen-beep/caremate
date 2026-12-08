@@ -199,7 +199,7 @@ python tools/verify_all.py --flutter  # 额外跑 flutter analyze
 | `test_p2.py` | 令牌/权限/一次性规则 9 项 |
 | `test_steps.py` | 呼救/撤销/无动静 7 项 |
 | `test_v06.py` | 派发延迟/限速/磁盘水位/备份 7 项 |
-| `test_extra.py` | 扩展 23 项（同步日志、设备会话、作息、作息告警、按 sid 下线、过期会话清理、告警整批确认） |
+| `test_extra.py` | 扩展 24 项（同步日志、设备会话、作息、作息告警、按 sid 下线、过期会话清理、告警整批确认、设备型号） |
 | `test_sync.py` | 端云同步 5 项 |
 | `test_v1.py` | 手机端 v1.1 契约 27 项（含批量拒收、会话续期、统一错误体、到点 fire、呼救与去重、计划增量、记录撤销与幂等、陪伴快照、能力协商） |
 | `test_bridge.py` | MQTT 桥：订阅雷达 presence 转 HTTP（假 broker，15 项，含 §3.4 的 home/presence 报文） |
