@@ -247,14 +247,19 @@
       <h2>今天的陪伴 <span class="sub" id="compMeta"></span></h2>
       <div class="inline" style="margin-bottom:10px">
         <label>设备 <select id="compDev"></select></label>
+        <!-- 服务端每台设备按天存一版（companion_days），这里选哪天看哪天；默认最新 -->
+        <label>日期 <select id="compDay"><option value="">最新</option></select></label>
         <button class="btn line" id="compReload" type="button">重新读取</button>
+        <button class="btn line" data-comp-export="md" type="button">导出 Markdown</button>
+        <button class="btn line" data-comp-export="csv" type="button">导出 CSV</button>
       </div>
       <div class="msg" id="compMsg"></div>
       <div class="moodline" id="compMood"></div>
       <div id="compSummary" class="summarybox"></div>
       <div class="kv" id="compProfile" style="margin-top:10px"></div>
-      <div class="hint">只显示手机端最近一次上传的内容（按设备全量覆盖）。上传周期在老人端「我的」里调；
-        断网期间的数据会在联网后补传，不会覆盖成空。对话原文属敏感内容，本页需要令牌才能看，没有公开链接。</div>
+      <div class="hint">按设备、按天各存一版：同一天多次上传取最后一次，历史日期不会被覆盖；默认保留 90 天
+        （<code>python server.py --prune-companion --keep-days 90</code> 可手动清，服务端每小时也会清过期会话）。
+        上传周期在老人端「我的」里调，断网期间的数据联网后补传。对话原文属敏感内容，本页需要令牌才能看，没有公开链接。</div>
     </div>
     <div class="panel">
       <h2>对话原文 <span class="sub" id="compCount"></span></h2>
@@ -490,8 +495,45 @@ $("sessionRows").addEventListener("click", async (ev) => {
 });
 
 // 陪伴分区：换设备 / 点重新读取都重新拉一次快照
-$("compDev").onchange = () => { compDevice = $("compDev").value; renderCompanion(); };
+$("compDev").onchange = () => {
+  // 换设备时日期也跟着失效：不同设备有的天不一定一样
+  compDevice = $("compDev").value;
+  compDay = "";
+  renderCompanion();
+};
+$("compDay").onchange = () => { compDay = $("compDay").value; renderCompanion(); };
 $("compReload").onclick = () => renderCompanion();
+
+// 陪伴原文导出：走 Blob 下载，令牌只在 X-Token 头里（和 CSV 导出同一套理由）
+document.querySelectorAll("button[data-comp-export]").forEach((b) => {
+  b.onclick = async () => {
+    if (!tok()) return;
+    const fmt = b.dataset.compExport;
+    const dev = $("compDev").value || compDevice;
+    if (!dev) { msg($("compMsg"), "先选一台设备", "bad"); return; }
+    const day = $("compDay").value || "";
+    const url = "/v1/companion/export?device_id=" + encodeURIComponent(dev) +
+      (day ? "&day=" + encodeURIComponent(day) : "") + "&format=" + fmt;
+    try {
+      const r = await fetch(url, { headers: { "X-Token": tok() } });
+      if (!r.ok) {
+        let j = {};
+        try { j = await r.json(); } catch (_) { j = {}; }
+        throw new Error((j.error && (j.error.message || j.error)) || ("HTTP " + r.status));
+      }
+      const name = "caremate-" + dev + "-" + (day || new Date().toISOString().slice(0, 10)) +
+        "." + (fmt === "csv" ? "csv" : "md");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      msg($("compMsg"), "已导出 " + name, "ok");
+    } catch (e) {
+      msg($("compMsg"), "导出失败：" + e.message, "bad");
+    }
+  };
+});
 
 
 /* ---------------- 渲染 ---------------- */
@@ -661,6 +703,7 @@ function groupByDay(ds) {
 // 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）
 // 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上）
 let compDevice = "";
+let compDay = "";
 async function renderCompanion() {
   if (!tok()) return;
   try {
@@ -675,6 +718,7 @@ async function renderCompanion() {
       $("compCount").textContent = "";
       $("compProfile").innerHTML = "";
       $("compMood").innerHTML = "";
+      $("compDay").innerHTML = '<option value="">最新</option>';
       $("compSummary").textContent = "这台手机还没上传过陪伴记录：老人端「我的」里点一次「上传陪伴记录」就会出现在这里。";
       $("compDays").innerHTML = '<div class="hint">还没有对话</div>';
       return;
@@ -682,9 +726,28 @@ async function renderCompanion() {
     if (keep && items.some((it) => it.device_id === keep)) sel.value = keep;
     const dev = sel.value || items[0].device_id;
     compDevice = dev;
-    const one = await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev));
 
-    $("compMeta").textContent = "最后上传 " + (one.stored_at || "—") + " · " + (one.bytes || 0) + " 字节";
+    // 归档日期下拉：有按天档案就列出来，没有（升级前的老数据）就退回"最新快照"
+    let days = [];
+    try {
+      const d = await api("/v1/companion/days?device_id=" + encodeURIComponent(dev) + "&limit=60");
+      days = d.days || [];
+    } catch (_) {
+      days = [];   // 老服务端没有这个接口，不影响看最新一份
+    }
+    const daySel = $("compDay");
+    daySel.innerHTML = '<option value="">最新</option>' + days.map((d) =>
+      '<option value="' + esc(d.day) + '">' + esc(fmtDay(d.day)) + "（" + (d.dialogs || 0) + " 句）</option>").join("");
+    if (compDay && days.some((d) => d.day === compDay)) daySel.value = compDay;
+    else if (compDay) compDay = "";
+    const readDay = daySel.value || "";
+
+    const one = readDay
+      ? await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev) + "&day=" + encodeURIComponent(readDay))
+      : await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev));
+
+    $("compMeta").textContent = (readDay ? readDay + " · " : "") +
+      "最后上传 " + (one.stored_at || "—") + " · " + (one.bytes || 0) + " 字节";
     const mood = moodOf(one);
     $("compMood").innerHTML = '情绪标签 <span class="mood ' + mood.cls + '">' + esc(mood.label) +
       '</span> <span style="color:var(--soft)">（先用摘要里的简单标签，手机端传 profile.mood 更准）</span>';
@@ -832,6 +895,9 @@ function clearAll() {
   ["todaySub", "planCount", "recCount", "alarmCount", "alertSub", "statsSub",
    "compMeta", "compCount", "compSummary"].forEach((id) => { $(id).textContent = ""; });
   $("compDev").innerHTML = "";
+  $("compDay").innerHTML = '<option value="">最新</option>';
+  compDevice = "";
+  compDay = "";
   $("caliber").innerHTML = "";
   $("chart").innerHTML = "";
   $("role").textContent = "未填令牌";
