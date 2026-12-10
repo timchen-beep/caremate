@@ -27,7 +27,7 @@
 ```bash
 # 后端（本分支可跑）
 cd server && python3 server.py --port 8400 &
-python3 test_v1.py            # 9 项：形状/游标/事件/去重/409/配对/告警/ID 公式
+python3 test_v1.py            # 30 项：形状/游标/事件/去重/409/配对/告警/ID 公式/陪伴归档
 
 # 全量（21 项，含九套后端验收）
 python tools/verify_all.py
