@@ -27,7 +27,7 @@
 
     1. py_compile 三个文件
     2. test_accept.py（自带 10 次强制重启用例；必须继承同一个 CAREMATE_DB，否则重启后换了库）
-    3. 重新起一个干净实例（test_accept 会把 8400 上的监听杀掉）→ test_v1.py（27 项契约）
+    3. 重新起一个干净实例（test_accept 会把 8400 上的监听杀掉）→ test_v1.py（30 项契约）
     4. 清理测试产物（caremate.db / acceptance.json / __pycache__），确保不混进提交
 """
 
@@ -269,7 +269,7 @@ def describe(rel, worktree):
     fixed = {
         "server.py": "服务端：三档升级链 + 端云同步三接口 + /v1 适配挂载",
         "v1_adapter.py": "颐伴手机端（Qt/QML）对接层：/v1/* 契约翻译到本分支的领域模型",
-        "test_v1.py": "手机端 v1.1 契约验收 27 项",
+        "test_v1.py": "手机端 v1.1 契约验收 30 项",
         "客户端框架说明.md": "4.1 = Qt/QML 的依据与两套代码定位",
     }
     base = os.path.basename(rel)
