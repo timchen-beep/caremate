@@ -728,17 +728,17 @@ async function renderCompanion() {
     compDevice = dev;
 
     // 归档日期下拉：有按天档案就列出来，没有（升级前的老数据）就退回"最新快照"
-    let days = [];
+    let dayRows = [];
     try {
       const d = await api("/v1/companion/days?device_id=" + encodeURIComponent(dev) + "&limit=60");
-      days = d.days || [];
+      dayRows = d.days || [];
     } catch (_) {
-      days = [];   // 老服务端没有这个接口，不影响看最新一份
+      dayRows = [];   // 老服务端没有这个接口，不影响看最新一份
     }
     const daySel = $("compDay");
-    daySel.innerHTML = '<option value="">最新</option>' + days.map((d) =>
+    daySel.innerHTML = '<option value="">最新</option>' + dayRows.map((d) =>
       '<option value="' + esc(d.day) + '">' + esc(fmtDay(d.day)) + "（" + (d.dialogs || 0) + " 句）</option>").join("");
-    if (compDay && days.some((d) => d.day === compDay)) daySel.value = compDay;
+    if (compDay && dayRows.some((d) => d.day === compDay)) daySel.value = compDay;
     else if (compDay) compDay = "";
     const readDay = daySel.value || "";
 
