@@ -383,7 +383,7 @@
       <h2>上云清单</h2>
       <div class="hint">
         1. 数据库：<code>CAREMATE_DB</code> 是 SQLite 文件路径，换路径即可；要换 PostgreSQL 只改 <code>connect()</code> 一个函数；<br>
-        2. 鉴权：现在是固定令牌 + <code>/v1/pair</code> 配对会话；<code>CAREMATE_JWT_SECRET</code> 只是开关（健康检查回 <code>jwt</code>），签发/校验 JWT 还没实现；<br>
+        2. 鉴权：固定令牌 + <code>/v1/pair</code> 配对会话，30 天滑动续期、可单条下线、可整体轮换；越权访问回 403；<br>
         3. 事件出口：<code>publish()</code> 只写 outbox，真实 MQTT 由 <code>bridge.py</code> 拉取后发布（<code>--mqtt-host</code> 指 broker）；<br>
         4. 社区上报：<code>CAREMATE_WEBHOOK_URL</code> 已实现，<code>notify()</code> 真发 POST、5 秒超时，指向社区后台即可；<br>
         5. 成本口径（文档 R7-5）：1 核 2G 学生机 50–100 元/月；本机 + Tailscale 演示零成本。
@@ -817,7 +817,6 @@ async function renderCloud() {
       '<div class="k">补建口径</div><div>计划建得比到点还晚 ' + Math.max((th.t3 || 15) * 2, 30) +
         ' 分钟以上的档位，只记「未确认」，不通知、不升级、不告警（家属不会被一屏红条刷到）</div>' +
       '<div class="k">MQTT</div><div>' + (v.cloud.mqtt ? "已配置" : "未配置（消息写在 outbox，由 bridge.py 转发）") + "</div>" +
-      '<div class="k">JWT</div><div>' + (v.cloud.jwt ? "已配置" : "未配置（用配对码换的会话令牌；JWT 签发/校验未实现）") + "</div>" +
       '<div class="k">Webhook</div><div>' + (v.cloud.webhook || "未配置") + "</div>";
   } catch (e) {
     $("cloudInfo").textContent = "读取失败：" + e.message;
