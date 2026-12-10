@@ -135,7 +135,7 @@ python tools/sync_branches.py --only qt --dry-run   # 只看会覆盖哪些文�
 
 1. 差异核对（覆盖前先看 `git status`，没变化直接"已是最新"）
 2. 覆盖 `server.py` / `v1_adapter.py` / `test_v1.py`（外加分支里已有的对接文档）
-3. **起服务验证**：`test_accept` 6 项 + `test_v1` 27 项（`test_accept` 不会自己起服务，工具会先启动）
+3. **起服务验证**：`test_accept` 6 项 + `test_v1` 30 项（`test_accept` 不会自己起服务，工具会先启动）
 4. 逐文件提交 → 推送该分支
 
 > 工具默认只同步"服务端核心"这几个文件；`tools/` 归 main，不加 `--with-tools` 就不会动它。
