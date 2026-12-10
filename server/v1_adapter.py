@@ -303,6 +303,9 @@ def handle_get(handler, path, query):
                 "records_idempotent": True,
                 "records_revoke": True,
                 "companion_snapshot": True,
+                "companion_days": True,
+                "companion_export": True,
+                "companion_retention": True,
                 "fire_action": True,
                 "sos_without_occurrence": True,
                 "occurrence_nearest_fallback": True,
@@ -366,6 +369,12 @@ def handle_get(handler, path, query):
                            "server_time": int(S.utc_now().timestamp() * 1000)})
         return True
 
+    if path == "/v1/companion/days":
+        return _companion_days(handler, query, user, elder)
+
+    if path == "/v1/companion/export":
+        return _companion_export(handler, query, user, elder)
+
     if path == "/v1/companion/snapshot":
         return _companion_read(handler, query, user, elder)
 
@@ -420,6 +429,11 @@ def handle_body(handler, path, body, method):
         return _record_write(handler, body, elder, path.rsplit("/", 1)[-1], method)
 
     if path == "/v1/companion/snapshot":
+        # 写的权限比读严：家属、社区都是只读观察者，能上传的只有老人这台手机。
+        # 配对会话（ses-…）也算"老人端"：它绑定了 elder_id，是换机后手机用的凭据。
+        if method in ("PUT", "DELETE") and not user.get("session") and (user.get("role") or "") != "elder":
+            return _err(handler, 403, "forbidden", "只有老人端能上传或撤回陪伴记录（家属与社区令牌只读）",
+                        retryable=False)
         res = _companion_write(handler, body, elder, method)
         _note(handler, "/v1/companion/snapshot", 200, len(body.get("dialogs") or []),
               device=body.get("device_id") or "")
@@ -1015,6 +1029,19 @@ def _companion_bad(handler, message):
     return True
 
 
+# 函数 _companion_day：把快照时间归到"本地日期"，作为按天归档的分区键
+def _companion_day(snap_ms):
+    """为什么按本地日期而不是 UTC：家属问的是"上周三"，指的是家里那面墙上的日历。
+    端上 snapshot_at 是毫秒时间戳（可能为 0，老版本不发），为 0 时按服务器当前时间归档。
+    """
+    if snap_ms:
+        try:
+            return datetime.fromtimestamp(snap_ms / 1000.0, tz=S.tzinfo()).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            pass
+    return S.utc_now().astimezone(S.tzinfo()).strftime("%Y-%m-%d")
+
+
 # 函数 _companion_write：PUT 上传 / DELETE 撤回
 def _companion_write(handler, body, elder, method):
     body = body or {}
@@ -1031,6 +1058,7 @@ def _companion_write(handler, body, elder, method):
                 handler.json(404, {"error": {"code": "not_found", "message": "这台设备没有上传过陪伴记录", "retryable": False}})
                 return True
             conn.execute("DELETE FROM companion_snapshots WHERE device_id=?", (dev,))
+            conn.execute("DELETE FROM companion_days WHERE device_id=?", (dev,))
             conn.commit()
         handler.json(200, {"device_id": dev, "deleted": True})
         return True
@@ -1089,6 +1117,8 @@ def _companion_write(handler, body, elder, method):
         row = conn.execute("SELECT stored_at, content_hash FROM companion_snapshots WHERE device_id=?",
                            (dev,)).fetchone()
         unchanged = bool(row and row["content_hash"] == digest)
+        day = _companion_day(snap_at)
+        archived_at = S.iso(S.utc_now())
         if unchanged:
             stored_at = row["stored_at"]
             conn.execute("UPDATE companion_snapshots SET snapshot_at=MAX(snapshot_at, ?) WHERE device_id=?",
@@ -1103,9 +1133,20 @@ def _companion_write(handler, body, elder, method):
                 " profile=excluded.profile, summary=excluded.summary, dialogs=excluded.dialogs,"
                 " stored_at=excluded.stored_at, content_hash=excluded.content_hash, bytes=excluded.bytes",
                 (dev, elder, snap_at, profile_json, summary, dialogs_json, stored_at, digest, size))
+        # 按天归档：同一台设备同一天的多次上传取最后一次，历史日期不受影响。
+        # 归档行的 stored_at 用"这次归档写入的时刻"，不是快照的 stored_at ——
+        # 内容没变时快照 stored_at 会沿用旧值，直接抄过去会让今天的档案显示成前天的写入时间。
+        conn.execute(
+            "INSERT INTO companion_days (device_id, day, user_id, snapshot_at, profile, summary, dialogs,"
+            " stored_at, content_hash, bytes) VALUES (?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(device_id, day) DO UPDATE SET user_id=excluded.user_id,"
+            " snapshot_at=MAX(companion_days.snapshot_at, excluded.snapshot_at),"
+            " profile=excluded.profile, summary=excluded.summary, dialogs=excluded.dialogs,"
+            " stored_at=excluded.stored_at, content_hash=excluded.content_hash, bytes=excluded.bytes",
+            (dev, day, elder, snap_at, profile_json, summary, dialogs_json, archived_at, digest, size))
         conn.commit()
 
-    handler.json(200, {"stored_at": stored_at, "device_id": dev, "dialogs": len(clean),
+    handler.json(200, {"stored_at": stored_at, "device_id": dev, "day": day, "dialogs": len(clean),
                        "bytes": size, "unchanged": unchanged})
     return True
 
@@ -1129,6 +1170,7 @@ def _companion_read(handler, query, user, elder):
                                 (user["id"],)).fetchone()
         if link:
             elder = link["elder_id"]
+    day = str(query.get("day") or "").strip()[:10]
     with S.connect() as conn:
         ensure_tables(conn)
         if not dev:
@@ -1140,11 +1182,28 @@ def _companion_read(handler, query, user, elder):
                      for r in rows]
             handler.json(200, {"items": items, "count": len(items)})
             return True
-        row = conn.execute("SELECT * FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
+        if day:
+            row = conn.execute("SELECT * FROM companion_days WHERE device_id=? AND day=?",
+                               (dev, day)).fetchone()
+        else:
+            row = conn.execute("SELECT * FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
     # 别人的设备一律 404，不暴露"存在但没权限"
     if not row or not S.can_view(user, row["user_id"]):
-        handler.json(404, {"error": {"code": "not_found", "message": "这台设备还没上传过陪伴记录", "retryable": False}})
+        handler.json(404, {"error": {"code": "not_found",
+                                     "message": ("这台设备 %s 没有陪伴记录" % day) if day
+                                                else "这台设备还没上传过陪伴记录",
+                                     "retryable": False}})
         return True
+    payload = _companion_payload(row)
+    if day:
+        payload["day"] = day
+    handler.json(200, payload)
+    return True
+
+
+# 函数 _companion_payload：快照/归档行 → 对外的 JSON 形状（两处共用，避免字段漂移）
+def _companion_payload(row):
+    keys = row.keys()
     try:
         profile = json.loads(row["profile"] or "{}")
     except ValueError:
@@ -1153,7 +1212,7 @@ def _companion_read(handler, query, user, elder):
         dialogs = json.loads(row["dialogs"] or "[]")
     except ValueError:
         dialogs = []
-    handler.json(200, {
+    out = {
         "device_id": row["device_id"],
         "elder_id": row["user_id"],
         "snapshot_at": row["snapshot_at"],
@@ -1163,5 +1222,124 @@ def _companion_read(handler, query, user, elder):
         "dialogs": dialogs,
         "count": len(dialogs),
         "bytes": row["bytes"],
-    })
+    }
+    if "day" in keys:
+        out["day"] = row["day"]
+    return out
+
+
+# 函数 _companion_days：列出某台设备有哪些天有归档（看板日期下拉用）
+def _companion_days(handler, query, user, elder):
+    dev = _companion_device(query.get("device_id"))
+    want = str(query.get("user_id") or "").strip()
+    if want:
+        if not S.can_view(user, want):
+            handler.json(403, {"error": "没有权限查看该老人的陪伴记录"})
+            return True
+        elder = want
+    try:
+        limit = max(1, min(365, int(query.get("limit") or 60)))
+    except (TypeError, ValueError):
+        limit = 60
+    with S.connect() as conn:
+        ensure_tables(conn)
+        if dev:
+            row = conn.execute("SELECT user_id FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
+            if not row or not S.can_view(user, row["user_id"]):
+                handler.json(404, {"error": {"code": "not_found", "message": "这台设备还没上传过陪伴记录",
+                                             "retryable": False}})
+                return True
+            rows = conn.execute(
+                "SELECT day, snapshot_at, stored_at, summary, bytes, dialogs FROM companion_days"
+                " WHERE device_id=? ORDER BY day DESC LIMIT ?", (dev, limit)).fetchall()
+            user_scope = dev
+        else:
+            rows = conn.execute(
+                "SELECT device_id, day, snapshot_at, stored_at, summary, bytes, dialogs FROM companion_days"
+                " WHERE user_id=? ORDER BY day DESC LIMIT ?", (elder, limit)).fetchall()
+            user_scope = elder
+    days = []
+    for r in rows:
+        try:
+            count = len(json.loads(r["dialogs"] or "[]"))
+        except ValueError:
+            count = 0
+        item = {"day": r["day"], "snapshot_at": r["snapshot_at"], "stored_at": r["stored_at"],
+                "summary": r["summary"], "bytes": r["bytes"], "dialogs": count}
+        if "device_id" in r.keys():
+            item["device_id"] = r["device_id"]
+        days.append(item)
+    handler.json(200, {"days": days, "count": len(days), "scope": user_scope})
+    return True
+
+
+# 函数 _companion_export：把某天（或最新一份）导出成 Markdown / CSV，给家属留存或打印
+def _companion_export(handler, query, user, elder):
+    dev = _companion_device(query.get("device_id"))
+    if not dev:
+        return _companion_bad(handler, "缺少 device_id")
+    day = str(query.get("day") or "").strip()[:10]
+    fmt = str(query.get("format") or "md").strip().lower()
+    fmt = "csv" if fmt in ("csv", "excel") else "md"
+    with S.connect() as conn:
+        ensure_tables(conn)
+        if day:
+            row = conn.execute("SELECT * FROM companion_days WHERE device_id=? AND day=?",
+                               (dev, day)).fetchone()
+        else:
+            row = conn.execute("SELECT * FROM companion_days WHERE device_id=?"
+                               " ORDER BY day DESC LIMIT 1", (dev,)).fetchone()
+            if not row:
+                row = conn.execute("SELECT * FROM companion_snapshots WHERE device_id=?", (dev,)).fetchone()
+    if not row or not S.can_view(user, row["user_id"]):
+        handler.json(404, {"error": {"code": "not_found", "message": "没有可导出的陪伴记录",
+                                     "retryable": False}})
+        return True
+    data = _companion_payload(row)
+    data.setdefault("day", day or "latest")
+    who = data["profile"].get("name") or data["elder_id"]
+    lines_ts = lambda ts: (datetime.fromtimestamp(ts / 1000.0, tz=S.tzinfo()).strftime("%H:%M")
+                           if ts else "")
+    if fmt == "csv":
+        import csv as _csv
+        import io as _io
+        buf = _io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow(["time", "role", "text"])
+        for d in data["dialogs"]:
+            w.writerow([lines_ts(int(d.get("ts") or 0)), d.get("role") or "elder", d.get("text") or ""])
+        text = buf.getvalue()
+        ctype = "text/csv; charset=utf-8"
+        name = "caremate-%s-%s.csv" % (dev, data["day"])
+    else:
+        out = ["# %s · %s 的陪伴记录" % (who, data["day"]), ""]
+        if data["summary"]:
+            out += ["**当天摘要**：%s" % data["summary"], ""]
+        if data["profile"]:
+            pairs = "、".join("%s：%s" % (k, v) for k, v in data["profile"].items()
+                             if not isinstance(v, (dict, list)))
+            if pairs:
+                out += ["**档案**：%s" % pairs, ""]
+        out.append("## 对话原文")
+        out.append("")
+        for d in data["dialogs"]:
+            role = "老人" if (d.get("role") or "elder") == "elder" else "陪伴"
+            out.append("- `%s` **%s**：%s" % (lines_ts(int(d.get("ts") or 0)) or "--:--", role,
+                                            d.get("text") or ""))
+        out += ["", "---", "导出时间：%s（时区 %s）"
+                % (S.utc_now().astimezone(S.tzinfo()).strftime("%Y-%m-%d %H:%M"), S.CONFIG.get("tz"))]
+        text = "\n".join(out) + "\n"
+        ctype = "text/markdown; charset=utf-8"
+        name = "caremate-%s-%s.md" % (dev, data["day"])
+    body = text.encode("utf-8")
+    handler.send_response(200)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("Access-Control-Allow-Origin", "*")
+    handler.send_header("X-Api-Version", "v1")
+    handler.end_headers()
+    handler.wfile.write(body)
+    _note(handler, "/v1/companion/export", 200, len(data["dialogs"]), note=data["day"])
     return True
