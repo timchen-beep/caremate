@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 23 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 24 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -165,6 +165,31 @@ if db:
         _c.close()
         check("孤儿实例清理 --prune-orphans", _r.returncode == 0 and _left == 0,
               "计划已不存在的实例被删掉（剩 %d 条）" % _left)
+        # 陪伴按天归档的保留期：直接插一行很旧的，--keep-days 1 应把它删掉、今天的留下
+        _today = time.strftime("%Y-%m-%d")
+        _c = _s.connect(db)
+        try:
+            _c.execute("INSERT OR REPLACE INTO companion_days (device_id,day,user_id,snapshot_at,profile,"
+                       "summary,dialogs,stored_at,content_hash,bytes) VALUES "
+                       "('keep-dev','2020-01-01','u-elder',0,'{}','旧的','[]','2020-01-01T00:00:00Z','',0)")
+            _c.execute("INSERT OR REPLACE INTO companion_days (device_id,day,user_id,snapshot_at,profile,"
+                       "summary,dialogs,stored_at,content_hash,bytes) VALUES "
+                       "('keep-dev',?,'u-elder',0,'{}','今天的','[]',?,'',0)",
+                       (_today, _today + "T00:00:00Z"))
+            _c.commit()
+        finally:
+            _c.close()
+        _r2 = subprocess.run([sys.executable, "server.py", "--prune-companion", "--keep-days", "1"],
+                             cwd=BASE, env=_env, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=60)
+        _c = _s.connect(db)
+        _old = _c.execute("SELECT COUNT(*) FROM companion_days WHERE day='2020-01-01'").fetchone()[0]
+        _new = _c.execute("SELECT COUNT(*) FROM companion_days WHERE device_id='keep-dev' AND day=?",
+                          (_today,)).fetchone()[0]
+        _c.execute("DELETE FROM companion_days WHERE device_id='keep-dev'")
+        _c.commit(); _c.close()
+        check("陪伴归档保留期 --prune-companion", _r2.returncode == 0 and _old == 0 and _new == 1,
+              "旧行删除、今天保留（剩 %d 条今天的）" % _new)
     except Exception as _e:
         check("孤儿实例清理 --prune-orphans", False, "异常：%s" % _e)
 else:
