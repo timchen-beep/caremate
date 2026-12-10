@@ -240,8 +240,10 @@ CAREMATE_OFFLINE=1 ./build/appCareMate     # 只看离线演示
 5. 刷机与系统改造脚本**未在真机执行**。
 6. 云主机部署（systemd + setup.sh）已在华为云 Ubuntu 22.04 上跑通；本地 Docker 兜底也已实测
    （构建、healthy、卷持久化、`docker stop` 0.6 秒优雅退出）。服务端自带 TLS 开关，
-   已在本地用自签证书实测 https 下页面与接口正常，**但云上还没配证书**（要域名 + 备案，或用自签先顶上）。
-   仍未做：异地备份、真 JWT（`CAREMATE_JWT_SECRET` 目前只是开关）、Qt 与官方客户端的编译。
+   已在本地用自签证书实测 https 下页面与接口正常，**但云上还没配证书**。
+   HTTPS 与 JWT 是**刻意不做**，不是漏做：理由、三方案对比与"什么条件下改主意"写在
+   `docs/安全边界与取舍.md`；`CAREMATE_JWT_SECRET` 目前只是开关，没有签发与校验 JWT 的代码。
+   异地备份已做（`tools/backup_offsite.py` + 恢复演练）；仍未做的是 Qt 与官方客户端的编译。
 
 ## License
 
