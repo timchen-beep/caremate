@@ -33,7 +33,7 @@ python3 test_steps.py        # 实现步骤 7 项
 python3 test_v06.py          # 接口补充 7 项
 python3 test_extra.py        # 扩展 7 项
 python3 test_sync.py         # 端云同步 5 项
-python3 test_v1.py           # 手机端契约 9 项
+python3 test_v1.py           # 手机端契约 30 项
 ```
 
 注意：`test_accept.py` 与 `test_v1.py` 需要**先有服务在跑**（`python3 server.py --port 8400`）。
