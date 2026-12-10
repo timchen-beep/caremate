@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-# 作用：颐伴手机端（Qt/QML）v1.1 契约验收：7 个 /v1/* 接口 + 4 份 fixtures 形状 + 端上 ID 公式 + 批量拒收 + 手机端 fire/呼救两种真实动作 + 看板改删计划的增量同步 + 记录幂等/撤销
+# 作用：颐伴手机端（Qt/QML）v1.1 契约验收：7 个 /v1/* 接口 + 4 份 fixtures 形状 + 端上 ID 公式 + 批量拒收 + 手机端 fire/呼救两种真实动作 + 看板改删计划的增量同步 + 记录幂等/撤销 + 陪伴按天归档/导出/上传权限
 """端上契约验收（对齐 fspro7967/yiban_android_app 的 docs/fixtures/*.json）。
 
-27 项：
+30 项：
 1. 形状：GET /v1/state 的 occurrence 字段（与 state_since.json 逐键比对）
 2. 形状：GET /v1/plans 的 plan 字段（与 plans_since.json 逐键比对）
 3. 游标：同一次变化的第二次拉取返回空（增量语义）
@@ -30,6 +30,9 @@
 25. 会话续期：POST /v1/pair/refresh 把配对令牌的 expires_at 往后推，令牌本身不变
 26. 固定令牌不续期：拿 app-elder-001 去续 → 400 not_a_session（它本来就不会过期）
 27. 统一错误体：无效令牌 401 也带 code + retryable，端上不必猜字符串
+28. 陪伴按天归档：同一天多次上传取最后一次，历史日期不被覆盖（家属能翻"上周三"）
+29. 陪伴原文导出：Markdown（含摘要）与 CSV（time,role,text）都能下载
+30. 陪伴上传权限：只有老人端（含配对会话）能写，家属/社区令牌 403
 """
 
 import json
@@ -353,6 +356,59 @@ def main():
     ok_bad = st_bad == 401 and bad.get("code") == "auth" and "retryable" in bad
     check("401 统一错误体（code + retryable）", ok_bad,
           "status=%s code=%s retryable=%s" % (st_bad, bad.get("code"), bad.get("retryable")))
+
+    # ㉘ 按天归档：家属问"上周三聊了什么"，只留最新一份答不上来。
+    #    同一天多次上传取最后一次，历史日期不被覆盖（companion_days 一天一行）
+    day_dev = "test-days-%s" % stamp
+    y_ms = now_ms - 86400000
+    yday = time.strftime("%Y-%m-%d", time.localtime(y_ms / 1000))
+    today = time.strftime("%Y-%m-%d", time.localtime(now_ms / 1000))
+    call("/v1/companion/snapshot", ELDER,
+         {"device_id": day_dev, "snapshot_at": y_ms, "summary": "昨天的摘要",
+          "dialogs": [{"ts": y_ms, "role": "elder", "text": "昨天的原文"}]}, method="PUT")
+    call("/v1/companion/snapshot", ELDER,
+         {"device_id": day_dev, "snapshot_at": now_ms, "summary": "今天的摘要",
+          "dialogs": [{"ts": now_ms, "role": "elder", "text": "今天的原文"}]}, method="PUT")
+    st_days, days = call("/v1/companion/days?device_id=%s" % day_dev, FAM)
+    day_list = [d.get("day") for d in (days.get("days") or [])]
+    st_y, got_y = call("/v1/companion/snapshot?device_id=%s&day=%s" % (day_dev, yday), FAM)
+    txt_y = ((got_y.get("dialogs") or [{}])[0]).get("text")
+    # 同一天再传一次：当天取最后一次，但天数不变
+    call("/v1/companion/snapshot", ELDER,
+         {"device_id": day_dev, "snapshot_at": now_ms, "summary": "今天改过",
+          "dialogs": [{"ts": now_ms, "role": "elder", "text": "今天改过的原文"}]}, method="PUT")
+    st_t2, got_t2 = call("/v1/companion/snapshot?device_id=%s&day=%s" % (day_dev, today), FAM)
+    ok_days = (st_days == 200 and st_y == 200 and yday in day_list and today in day_list
+               and len(day_list) == 2 and txt_y == "昨天的原文"
+               and got_t2.get("summary") == "今天改过")
+    check("陪伴按天归档（历史不被覆盖、同一天取最后一次）", ok_days,
+          "天数=%d 昨天=%s 今天摘要=%s" % (len(day_list), txt_y, got_t2.get("summary")))
+
+    # ㉙ 导出：家属要留存/打印，Markdown 与 CSV 都要能下（原文与摘要不能丢）
+    def raw(path, token=FAM):
+        r = urllib.request.Request(API + path, headers={"X-Token": token})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return resp.status, resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace")
+    st_md, md = raw("/v1/companion/export?device_id=%s&day=%s&format=md" % (day_dev, yday))
+    st_csv, csv_txt = raw("/v1/companion/export?device_id=%s&day=%s&format=csv" % (day_dev, yday))
+    ok_exp = (st_md == 200 and "昨天的原文" in md and "昨天的摘要" in md
+              and st_csv == 200 and csv_txt.startswith("time,role,text"))
+    check("陪伴原文导出 Markdown / CSV", ok_exp,
+          "md %s %d 字节；csv %s %d 字节" % (st_md, len(md.encode("utf-8")), st_csv, len(csv_txt.encode("utf-8"))))
+
+    # ㉚ 写权限：家属与社区是只读观察者，能上传的只有老人这台手机
+    st_fw, _ = call("/v1/companion/snapshot", FAM,
+                    {"device_id": "forged-" + stamp, "dialogs": []}, method="PUT")
+    st_cw, _ = call("/v1/companion/snapshot", "comm-demo-2026",
+                    {"device_id": "forged-" + stamp, "dialogs": []}, method="PUT")
+    check("陪伴上传只允许老人端（家属/社区 403）", st_fw == 403 and st_cw == 403,
+          "家属 %s，社区 %s" % (st_fw, st_cw))
+
+    # 收尾：把按天归档的测试设备删掉，别留在演示数据里
+    call("/v1/companion/snapshot?device_id=%s" % day_dev, ELDER, None, method="DELETE")
 
     width = max(len(r[0]) for r in RESULTS)
     print("=" * 70)
