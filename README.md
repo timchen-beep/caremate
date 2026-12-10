@@ -16,7 +16,7 @@
 ```bash
 cd server
 python3 server.py --port 8400
-python3 test_v1.py            # 手机族契约 27 项（先起服务）
+python3 test_v1.py            # 手机族契约 30 项（先起服务）
 ```
 
 ## 2. 跑 Qt 端（需要 Qt 6.5+）
@@ -82,7 +82,7 @@ python tools/publish.py        # 验证 21 项 → 逐文件提交 → 推送**�
 | 项 | 状态 |
 |---|---|
 | 后端九套验收 | ✅ 本分支可跑（`python tools/verify_all.py`，21 项） |
-| `/v1/*` 契约（手机族） | ✅ `server/test_v1.py` 27 项：批量拒收、fire、呼救、记录幂等/撤销、快照、续期、统一错误体 |
+| `/v1/*` 契约（手机族） | ✅ `server/test_v1.py` 30 项：批量拒收、fire、呼救、记录幂等/撤销、快照、续期、统一错误体 |
 | Qt 端能否编译 | ❌ 需要装了 Qt 6.5+ 的机器，CI 里不编译 Qt |
 | 真机锁屏提醒 / 精确闹钟 | ❌ 未验证（需真机 + Qt for Android kit） |
 | 正式客户端补丁 | ⚠️ 未在对方仓库编译过，只做过契约级验证 |
