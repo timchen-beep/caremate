@@ -85,4 +85,4 @@ curl -s $B/v1/state -H "X-Token: not-a-token"      # 期望 401 + code=auth + re
 curl -s $B/v1/hello -H "X-Token: $T"
 ```
 
-`python server/test_v1.py`（27 项）覆盖上面全部路径；验收时贴它的输出即可。
+`python server/test_v1.py`（30 项）覆盖上面全部路径；验收时贴它的输出即可。
