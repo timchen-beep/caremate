@@ -67,6 +67,9 @@ SYNC = [
     ("server/web/index.html", "web/index.html"),
     # 页面说明也跟着走，否则分支上的 web/README.md 还在讲三个页面、没有令牌交接
     ("server/web/README.md", "web/README.md"),
+    # 版本与变更记录也要跟着走：verify_all 的"文档数字一致"要读它，
+    # 分支上缺这个文件会直接判 20/21。
+    ("docs/版本与变更记录.md", "docs/版本与变更记录.md"),
 ]
 DOC = ("docs/客户端框架说明.md", "客户端框架说明.md")
 PORT = 8400
