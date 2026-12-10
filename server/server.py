@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.2.0"          # 2026-12-08 作息异常进告警/会话按 sid 下线/过期会话自动清理
+VERSION = "1.3.0"          # 2026-12-10 陪伴记录按天归档/导出/保留期
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -68,6 +68,9 @@ PATCHES = [
     "2026-12-08 routine-alarms",
     "2026-12-08 session-sid-revoke",
     "2026-12-08 session-prune",
+    "2026-12-10 companion-days",
+    "2026-12-10 companion-export",
+    "2026-12-10 companion-write-elder-only",
 ]
 
 
@@ -471,6 +474,17 @@ CREATE TABLE IF NOT EXISTS companion_snapshots (
     bytes INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_companion_user ON companion_snapshots (user_id);
+-- 按天归档：companion_snapshots 每台设备只留最新一份，今天传三次就只剩最后一版，
+-- 家属想问"上周三聊了什么"答不上来。所以每份上传额外按（设备, 本地日期）存一版，
+-- 同一天多次上传取最后一次（PK 冲突覆盖），历史日期不再被冲掉。保留期见 purge_companion()。
+CREATE TABLE IF NOT EXISTS companion_days (
+    device_id TEXT NOT NULL, day TEXT NOT NULL, user_id TEXT NOT NULL,
+    snapshot_at INTEGER NOT NULL DEFAULT 0, profile TEXT NOT NULL DEFAULT ('{}'),
+    summary TEXT NOT NULL DEFAULT '', dialogs TEXT NOT NULL DEFAULT ('[]'),
+    stored_at TEXT NOT NULL, content_hash TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_companion_day ON companion_days (user_id, day);
 CREATE TABLE IF NOT EXISTS alarms (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
     level INTEGER NOT NULL DEFAULT 1, occurrence TEXT NOT NULL DEFAULT '',
@@ -860,6 +874,24 @@ def purge_sessions(keep_days=90, now=None):
         conn.commit()
         left = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
     return {"expired": expired, "stale": stale, "left": left}
+
+
+# 函数 purge_companion：按天归档超过保留期就删（隐私上"不无限留"）
+def purge_companion(keep_days=90, now=None):
+    """companion_days 一天一行，长期不清理等于把老人每天说过的话无限攒着。
+    保留 keep_days 个自然日（含今天）：--keep-days 1 只留今天，90 就留最近 90 天。
+    最新快照表 companion_snapshots 不动 —— 它只有一份，删了看板上就什么都没有了。
+    """
+    keep_days = max(1, int(keep_days))
+    horizon_day = ((now or utc_now()) - timedelta(days=keep_days - 1)).astimezone(tzinfo()).strftime("%Y-%m-%d")
+    with connect() as conn:
+        # 升级途中可能还没建表，别让清理把启动带崩
+        if not conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='companion_days'").fetchone():
+            return {"deleted": 0, "left": 0, "keep_days": keep_days, "horizon": horizon_day}
+        deleted = conn.execute("DELETE FROM companion_days WHERE day < ?", (horizon_day,)).rowcount
+        conn.commit()
+        left = conn.execute("SELECT COUNT(*) c FROM companion_days").fetchone()["c"]
+    return {"deleted": deleted, "left": left, "keep_days": keep_days, "horizon": horizon_day}
 
 
 # ================================================================ 规则展开（七种）
@@ -3200,6 +3232,10 @@ def main():
                     help="删掉计划已不存在的实例（看板硬删计划留下的孤儿），启动时也会自动跑一次")
     ap.add_argument("--prune-sessions", action="store_true",
                     help="清掉已过期与超过 90 天没续期的配对会话（服务运行时每小时也会自动清一次）")
+    ap.add_argument("--prune-companion", action="store_true",
+                    help="清掉按天归档里超过保留期的陪伴记录（默认 90 天，见 --keep-days）")
+    ap.add_argument("--keep-days", type=int, default=90, metavar="N",
+                    help="--prune-companion 的保留天数，默认 90")
     ap.add_argument("--tls-cert", metavar="PEM",
                     help="HTTPS 证书链文件；配上 --tls-key 后服务以 https 提供")
     ap.add_argument("--tls-key", metavar="PEM", help="HTTPS 私钥文件（与 --tls-cert 配套）")
@@ -3220,6 +3256,11 @@ def main():
         res = purge_sessions()
         print("会话清理：过期 %d 条、超过 90 天未续期 %d 条，剩余 %d 条"
               % (res["expired"], res["stale"], res["left"]))
+        return
+    if args.prune_companion:
+        res = purge_companion(keep_days=args.keep_days)
+        print("陪伴归档清理：保留 %d 天（早于 %s 的删掉），删除 %d 条，剩余 %d 条"
+              % (res["keep_days"], res["horizon"], res["deleted"], res["left"]))
         return
     if args.backup:
         do_backup()
