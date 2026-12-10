@@ -513,14 +513,53 @@ PAGES = [
 ]
 
 
+def _js_syntax(body):
+    """内联脚本语法检查：环境里有 node 就真解析一遍，没有就跳过。
+
+    由来：看板曾经因为同一函数里重复声明变量（let days 与 const days）整体语法错误，
+    页面照样 200、字节数也对，但脚本一行都没执行——只比大小的检查抓不到，必须真解析。
+    """
+    node = shutil.which("node")
+    if not node:
+        return True, ""
+    scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", body, re.S)
+    for i, s in enumerate(scripts):
+        s = s.strip()
+        if not s:
+            continue
+        fd, tmp = tempfile.mkstemp(suffix=".js")
+        os.close(fd)
+        try:
+            with io.open(tmp, "w", encoding="utf-8") as f:
+                f.write(s)
+            r = subprocess.run([node, "--check", tmp], capture_output=True,
+                               text=True, encoding="utf-8", errors="replace")
+            if r.returncode != 0:
+                tail = (r.stderr or "").strip().splitlines()
+                return False, "内联脚本第 %d 段语法错误：%s" % (i + 1, tail[-1][:90] if tail else "?")
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return True, ""
+
+
 def check_pages():
     for path, min_size, marker in PAGES:
         try:
             with urllib.request.urlopen(BASE + path, timeout=10) as r:
                 body = r.read().decode("utf-8", "replace")
             ok = r.status == 200 and len(body.encode()) >= min_size and marker in body
-            record("页面 %s" % path, ok,
-                   "%d 字节%s" % (len(body.encode()), "" if marker in body else "（少了 %s）" % marker))
+            note = "" if marker in body else "（少了 %s）" % marker
+            if ok:
+                js_ok, js_note = _js_syntax(body)
+                if not js_ok:
+                    ok = False
+                    note = "；" + js_note
+                elif js_note:
+                    note = "；" + js_note
+            record("页面 %s" % path, ok, "%d 字节%s" % (len(body.encode()), note))
         except Exception as exc:
             record("页面 %s" % path, False, str(exc)[:60])
 
