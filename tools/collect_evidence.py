@@ -92,7 +92,7 @@ def main():
     with open(os.path.join(SERVER, "server.py"), encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("VERSION ="):
-                # server.py 里是 VERSION = "1.2.0"          # 2026-12-08 说明
+                # server.py 里是 VERSION = "1.3.0"          # 2026-12-10 说明
                 # 直接 split("=") 会把行尾注释一起塞进标题（旧文件里出现过
                 # `v1.0.2"          # 2026-11-29 暂停端到端`），所以只取值部分。
                 hit = re.search(r'"([^"]*)"', line)
