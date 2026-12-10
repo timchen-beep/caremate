@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（178 个）
+# 函数索引（183 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -131,6 +131,7 @@
 | `server/server.py` | `prune_orphans` | 删掉"计划已经不存在"的实例（以及它们的同步映射）。 |
 | `server/server.py` | `prune_sync_log` | 只留最近 N 条，避免联调几天把库写大 |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
+| `server/server.py` | `purge_companion` | 按天归档超过保留期就删（隐私上"不无限留"） |
 | `server/server.py` | `purge_sessions` | 清掉过期会话与僵尸会话 |
 | `server/server.py` | `raise_alarm` | 生成一条告警：写库 + 入 outbox + 触发通知 |
 | `server/server.py` | `reset_data` | 清空业务数据（账号、绑定、令牌保留），演示库重来不用删文件 |
@@ -152,6 +153,10 @@
 | `server/server.py` | `tzinfo` | 当前时区。顺序：系统 tz 库 → 内置规则 → 固定 +08:00 |
 | `server/server.py` | `utc_now` | 当前 UTC 时间（带时区），全库时间基准 |
 | `server/v1_adapter.py` | `_alarm` | 呼救/告警（occurrence_id 可空，source=manual） |
+| `server/v1_adapter.py` | `_companion_day` | 把快照时间归到"本地日期"，作为按天归档的分区键 |
+| `server/v1_adapter.py` | `_companion_days` | 列出某台设备有哪些天有归档（看板日期下拉用） |
+| `server/v1_adapter.py` | `_companion_export` | 把某天（或最新一份）导出成 Markdown / CSV，给家属留存或打印 |
+| `server/v1_adapter.py` | `_companion_payload` | 快照/归档行 → 对外的 JSON 形状（两处共用，避免字段漂移） |
 | `server/v1_adapter.py` | `_companion_read` | GET 读快照（给家属看板），不带 device_id 时列设备 |
 | `server/v1_adapter.py` | `_companion_write` | PUT 上传 / DELETE 撤回 |
 | `server/v1_adapter.py` | `_ensure_row_seq` | 取某行序号；没有则分配一个（保证 since=0 时能拿到全量） |
