@@ -177,6 +177,7 @@ docker compose ps                                 # 等 STATUS 变成 healthy
 > 加 `--seed` 会再放回三条演示计划；不带 `--yes` 只打印提示、退出码 2，防止在云上手滑。
 > 计划删了但实例还在（看板早期硬删遗留的孤儿，会天天刷 missed 告警）：
 > `python3 server.py --prune-orphans` 只删这些实例（启动时也会自动清一次），事件和告警保留。
+> 陪伴归档占空间了：`python3 server.py --prune-companion --keep-days 90` 删掉早于 90 个自然日的对话归档（默认保留含今天在内 90 天，详见 `docs/陪伴记录上云接口.md` §1.7）。
 > 想直接上 https（不套 Nginx）：`python3 server.py --tls-cert cert.pem --tls-key key.pem`，
 > 端口不变、协议变；证书怎么拿见 `docs/云部署.md` §13。
 
@@ -201,7 +202,7 @@ python tools/verify_all.py --flutter  # 额外跑 flutter analyze
 | `test_v06.py` | 派发延迟/限速/磁盘水位/备份 7 项 |
 | `test_extra.py` | 扩展 23 项（同步日志、设备会话、作息、作息告警、按 sid 下线、过期会话清理、告警整批确认） |
 | `test_sync.py` | 端云同步 5 项 |
-| `test_v1.py` | 手机端 v1.1 契约 27 项（含批量拒收、会话续期、统一错误体、到点 fire、呼救与去重、计划增量、记录撤销与幂等、陪伴快照、能力协商） |
+| `test_v1.py` | 手机端 v1.1 契约 30 项（含陪伴归档/导出、批量拒收、会话续期、统一错误体、到点 fire、呼救与去重、计划增量、记录撤销与幂等、陪伴快照、能力协商） |
 | `test_bridge.py` | MQTT 桥：订阅雷达 presence 转 HTTP（假 broker，15 项，含 §3.4 的 home/presence 报文） |
 
 > `test_accept.py` 与 `test_v1.py` 需要**先有服务在跑**；`verify_all.py` 会自己起。
