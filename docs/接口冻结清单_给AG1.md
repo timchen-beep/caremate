@@ -16,7 +16,8 @@
 | `POST /v1/alarm` | 呼救 / 告警 | `occurrence_id` 可空；`source=manual` 走 SOS |
 | `POST/PATCH/DELETE /v1/plans/{id}` | 端上建改删计划 | 删是软删，留 tombstone |
 | `POST/PATCH/DELETE /v1/records` | 端上记记录 / 撤销 | `client_id` 幂等；撤销 30 分钟窗口 |
-| `PUT/GET/DELETE /v1/companion/snapshot` | 陪伴记录全量上传 / 家属读 | 按 `device_id` 全量覆盖；同内容重传 `unchanged:true` |
+| `PUT/GET/DELETE /v1/companion/snapshot` | 陪伴记录全量上传 / 家属读 | 按 `device_id` 全量覆盖；同内容重传 `unchanged:true`；按 `snapshot_at` 的本地日期归档。端上怎么接（字段上限、上传时机、Qt 骨架、curl 五步）见 `docs/陪伴记录_端上对接_给AG1.md` |
+| `GET /v1/companion/days`、`GET /v1/companion/export` | 按天翻历史 / 导出某天（md、csv） | 看板在用；`--prune-companion --keep-days 90` 清过期归档 |
 
 ## 2. 本次新增 / 改过行为的（端上要跟一下）
 
