@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.40.29"          # 2026-12-12 对话来源字段（local/cloud）预留
+VERSION = "1.40.30"          # 2026-12-12 对话来源字段（local/cloud）预留
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
