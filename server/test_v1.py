@@ -289,7 +289,7 @@ def main():
     snap = {"device_id": dev, "snapshot_at": now_ms,
             "profile": {"name": "王秀兰", "call": "王奶奶", "chronic": ["高血压"]},
             "summary": "今天聊了两次，提醒了三次吃药。",
-            "dialogs": [{"ts": now_ms - 60000, "role": "elder", "text": "今天天气真好"},
+            "dialogs": [{"ts": now_ms - 60000, "role": "elder", "text": "今天天气真好", "source": "cloud"},
                         {"ts": now_ms - 30000, "role": "agent", "text": "是呀，八点记得吃降压药"}]}
     st_p1, put1 = call("/v1/companion/snapshot", ELDER, snap, method="PUT")
     st_p2, put2 = call("/v1/companion/snapshot", ELDER, snap, method="PUT")
@@ -303,7 +303,10 @@ def main():
     got_dialogs = got.get("dialogs") or []
     ok_get = (st_g == 200 and got.get("elder_id") == "u-elder" and got.get("count") == 2
               and bool(got_dialogs) and got_dialogs[0].get("role") == "elder"
-              and bool(got.get("summary")))
+              and bool(got.get("summary"))
+              # source 预留字段：写了的原样回，没写的落 local
+              and got_dialogs[0].get("source") == "cloud"
+              and got_dialogs[1].get("source") == "local")
     check("陪伴快照 家属可读（摘要 + 对话 + 档案）", ok_get,
           "status=%s count=%s summary=%s" % (st_g, got.get("count"), "有" if got.get("summary") else "无"))
 
