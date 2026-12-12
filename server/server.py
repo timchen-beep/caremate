@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.3.0"          # 2026-12-10 陪伴记录按天归档/导出/保留期
+VERSION = "1.3.1"          # 2026-12-12 对话来源字段（local/cloud）预留
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -71,6 +71,7 @@ PATCHES = [
     "2026-12-10 companion-days",
     "2026-12-10 companion-export",
     "2026-12-10 companion-write-elder-only",
+    "2026-12-12 companion-dialog-source",
 ]
 
 
