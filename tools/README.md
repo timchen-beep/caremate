@@ -3,15 +3,29 @@
 
 所有脚本都只用标准库，在仓库根目录跑。改完代码的固定顺序是：**先 `verify_all.py`，过了再 `publish.py`**。
 
+只想发一轮（验证 + 提交推送 + 同步分支 + 看 CI）用 `release.py`，它把这四步串起来，验证只跑一次。
+
 ## 一次跑完全部检查
 
 ```bash
-python tools/verify_all.py            # 完整性 → 语法 → 起服务 → 全部套件 → 产物卫生 → 四个页面
+python tools/verify_all.py            # 完整性 → 语法 → 起服务 → 全部套件 → 产物卫生 → 四个页面（约 2 分钟）
+python tools/verify_all.py --fast     # 只跑守卫 + 语法 + 起服务 + 四页面（约 20 秒，改文档/调注释时用）
 python tools/verify_all.py --flutter  # 另加 flutter analyze（需要 Flutter SDK）
 ```
 
 退出码 0 = 全过。分支上少套件（例如 `web`/`qt` 没有 MQTT 桥）会打印「本分支没有 test_bridge.py，按 9 套跑」，
 文档数字守卫也按实际套数比，不会假报。
+
+## 一条命令发版
+
+```bash
+python tools/release.py               # 验证（全量）→ 提交推送 main → 同步 web/qt → 查 CI
+python tools/release.py --fast        # 验证用 --fast（只改了文档时够用）
+python tools/release.py --no-verify    # 已经验过，跳过验证
+python tools/release.py --skip-sync    # 只发 main，不动分支
+```
+
+任一步失败就停，后面的步骤不再执行。
 
 ## 提交与推送
 
@@ -41,6 +55,7 @@ python tools/publish.py --no-verify   # 已经验过，跳过验证
 | `gen_index.py` | 生成 `FILES.md` / `FUNCTIONS.md` | 必须在**仓库根**跑；`git ls-files` 失败就退出，不会把索引清空 |
 | `sample_p95.py` | 采样"到点 → 通知"的实际延迟，验 P95 ≤ 30 s | 会自己起临时服务与临时库 |
 | `collect_evidence.py` | 跑全部套件，把命令、时间、通过数汇总成一份 markdown 证据（答辩用） | 没服务就自己起临时库；缺套件会明说；任一套失败退出码 1 |
+| `release.py` | 发版一条命令：验证 → 提交推送 main → 同步 web/qt → 查 CI | 验证只跑一次；`--no-verify` 跳过 |
 | `push_helper.py` | 推送：代理没开就试直连 | 只在 `publish.py` 里被调用 |
 | `deploy_cloud.py` | 一条命令把 `server/` 的改动送上云：scp → 覆盖 → 语法检查 → 停服清端口 → 清孤儿 → 起服 → 健康检查 | `--dry-run` 先看命令；`--host root@IP` 真部署；需要服务器装了公钥 |
 | `demo_preflight.py` | 演示前自检：健康、四个页面、计划/今日/记录/陪伴、未确认告警；一条命令给 PASS/FAIL，退出码 0 才开演 | `--base` 换地址（含本地）；`--proxy` 走代理；默认直连 |
