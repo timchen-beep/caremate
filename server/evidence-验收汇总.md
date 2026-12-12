@@ -1,3 +1,4 @@
+<!-- 作用：CareMate 验收汇总（2026-12-10）：十套自动化逐项结果与合计 130 条断言，可随时用 tools/collect_evidence.py 重跑覆盖 -->
 # CareMate 验收汇总（2026-12-10）
 
 后端：`server/server.py` v1.3.0 ｜ 被测地址：http://127.0.0.1:8400
