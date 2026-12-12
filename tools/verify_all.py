@@ -3,7 +3,8 @@
 """一键全量验证：语法检查 + 全部套件 + 三个页面 HTTP 检查 + 完整性守卫。
 
 用法:
-    python tools/verify_all.py              # 标准验证
+    python tools/verify_all.py              # 标准验证（十套验收，约 2 分钟）
+    python tools/verify_all.py --fast       # 快速模式：只跑守卫/语法/起服务/四页面，约 20 秒
     python tools/verify_all.py --flutter    # 额外跑 flutter analyze
 
 任何一项失败 → 退出码 1（CI 的 acceptance 工作流跑的是同一套脚本）。
@@ -23,6 +24,9 @@ SERVER = os.path.join(ROOT, "server")
 PORT = 8400
 BASE = "http://127.0.0.1:%d" % PORT
 USE_FLUTTER = "--flutter" in sys.argv
+# 快速模式：改文档、调注释时用。跳过十套验收与「项数」守卫（项数依赖套件结果），
+# 保留截断/二进制/语法/起服务/四页面——这些才是「文件被写坏」最容易出问题的地方。
+FAST = "--fast" in sys.argv
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -218,9 +222,14 @@ def tracked_text_files():
 def check_doc_counts():
     """文档里写的「N 套验收」「verify_all 是 N 项」必须与实际一致。
 
+    快速模式跳过：这一项的期望值来自本轮 RESULTS 条数，跳过套件后必然对不上。
+
     为什么需要：加了 test_sync 之后，全仓 12 处还写着「九套」，是人工扫出来的；
     这类数字对不上没法靠读代码发现，只能在这里比对。
     """
+    if FAST:
+        print("快速模式：跳过文档数字守卫（它依赖套件结果）")
+        return
     problems = []
     expected_suites = len(SUITES)
     expected_items = len(RESULTS) + 1        # +1：本项守卫自身
@@ -590,7 +599,10 @@ def main():
     check_syntax()
     proc, db = run_server()
     try:
-        run_suites()
+        if FAST:
+            print("快速模式：跳过十套验收（要全量请去掉 --fast）")
+        else:
+            run_suites()
         check_artifacts()
         check_build_refs()
         ensure_server()
