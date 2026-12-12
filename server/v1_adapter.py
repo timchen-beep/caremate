@@ -1087,7 +1087,12 @@ def _companion_write(handler, body, elder, method):
             ts = int(item.get("ts") or 0)
         except (TypeError, ValueError):
             ts = 0
-        clean.append({"ts": ts, "role": role,
+        # source 是预留字段：区分这句话是端上本地模型生成的还是云端生成的。
+        # 缺省 local（绝大多数情况），非法值一律按 local 归一，避免端上写错把看板标花。
+        source = str(item.get("source") or "").strip().lower()
+        if source not in ("local", "cloud"):
+            source = "local"
+        clean.append({"ts": ts, "role": role, "source": source,
                       "text": str(item.get("text") or "")[:COMPANION_MAX_TEXT]})
 
     summary = str(body.get("summary") or "")[:COMPANION_MAX_SUMMARY]
