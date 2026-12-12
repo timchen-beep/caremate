@@ -1,5 +1,5 @@
 <!-- 作用：文件索引：每个文件一行说明（由 tools/gen_index.py 生成，勿手改） -->
-# 文件索引（188 个）
+# 文件索引（189 个）
 
 | 文件 | 作用 |
 |---|---|
@@ -183,6 +183,7 @@
 | `tools/merge_from_branches.py` | 按"分支迭代、main 定期合并"的流程，把 web / qt 分支的成果合并回 main（按归属路径拉取，验证后提交推送） |
 | `tools/publish.py` | 一条命令发布：先全量验证，再逐文件提交（说明取自文件自己的「作用」注释），最后推送并等 CI |
 | `tools/push_helper.py` | 推送助手：代理没开时先试直连，最后给出"代理未启动"的明确提示，而不是干等 5 分钟 |
+| `tools/release.py` | 一条命令发版：验证一次 → 逐文件提交并推 main → 同步 web/qt 两条分支 → 查 CI 结论；用 --no-verify 跳过验证、--skip-sync 只推 main |
 | `tools/restore_demo.py` | 把演示快照还原成一个能跑的库，并可选地真起一次服务自检——证明"这份快照能用"，而不只是"存在"。 |
 | `tools/restore_drill.py` | 拿最新一份备份真起一次服务，量出恢复耗时（RTO），证明备份能用而不只是"存在" |
 | `tools/rotate_tokens.py` | 生成随机令牌与配对码并写入 server/.env（已被 .gitignore 忽略），供上公网时替换演示值 |
