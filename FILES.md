@@ -68,7 +68,7 @@
 | `docs/契约_手机端对接_v0.1.md` | 手机端与后端的接口契约回执：七条接口逐条确认与差异说明 |
 | `docs/安全边界与取舍.md` | 安全相关的取舍说明：认证现状、传输现状、为什么不上真 HTTPS 与真 JWT、什么条件下改主意、已做的防护与仍存的风险 |
 | `docs/客户端框架说明.md` | 回答"4.1 到底是 Flutter 还是 Qt"：章节归属、交付物、两套代码各自定位、以及为什么最终统一到 Qt |
-| `docs/容器与快照与断网兜底.md` | 容器、快照与断网兜底 |
+| `docs/容器与快照与断网兜底.md` | 容器、快照与断网兜底：容器入口三用法、outbox 上限与 queue 指标、演示快照与还原、现场没网六步、W4 验收口径 |
 | `docs/按4.1架构改造计划.md` | 按 4.1 架构图（端上主副本 + 端上调度）改造的实施计划：目标、与现状的 5 处差异、分步清单、已踩的坑 |
 | `docs/接口与指标口径.md` | 接口与指标口径：前缀、两族划分、event_id 归属、时间双字段、格式约定、P95 口径与复现 |
 | `docs/接口冻结清单_给AG1.md` | 给 AG1（陪伴 agent + App）的云端接口冻结清单：哪些已经定死、哪些本次新增、端上要改哪几行、怎么自己验，避免联调时反复问。 |
@@ -143,7 +143,7 @@
 | `server/deploy/entrypoint.sh` | 容器入口——开服前先自检并把问题说成人话，崩了按退避自动重起，答辩现场不用人盯着日志。 |
 | `server/deploy/setup.sh` | 服务器一键部署：装依赖、建账号目录、生成/复用 .env 令牌、systemd、可选 Caddy、自检 |
 | `server/docs/HARDWARE.md` | 硬件接入：香橙派/树莓派/ESP32 分工、接线、topic 表 |
-| `server/evidence-验收汇总.md` | CareMate 验收汇总（2026-12-10） |
+| `server/evidence-验收汇总.md` | CareMate 验收汇总（2026-12-10）：十套自动化逐项结果与合计 130 条断言，可随时用 tools/collect_evidence.py 重跑覆盖 |
 | `server/firmware/esp32_node.ino` | ESP32 传感器节点：读 LD2410C 雷达并上报 presence，收告警按语义表点灯/蜂鸣（不含业务判断） |
 | `server/server.py` | CareMate 云端唯一服务：规则展开、实例物化、状态迁移、升级链调度（到点 notified→2 分钟 escalated→5 分钟再提醒家属→15 分钟 missed）、统计、备份、页面路由、端云同步三接口（零第三方依赖） |
 | `server/start-caremate.bat` | 开机/登录时静默拉起 CareMate 后端（配合 Tailscale Funnel 提供固定公网地址） |
