@@ -9,7 +9,6 @@ TOKEN_DEFAULTS = {
     "community_token": "comm-demo-2026",
 }
 
-# 作用：CareMate 云端唯一服务：规则展开、实例物化、状态迁移、升级链调度（到点 notified→2 分钟 escalated→5 分钟再提醒家属→15 分钟 missed）、统计、备份、页面路由、端云同步三接口（零第三方依赖）
 """CareMate 云端 v0.5 —— 按《Opening Report 4.2》对齐的实现。
 
 对齐的六条（文档 4.2.3–4.2.6）：
