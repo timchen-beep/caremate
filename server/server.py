@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.6.1"          # 2026-12-22 启动清扫也清「计划已删/停用但实例没处理完」的老残留
+VERSION = "1.6.2"          # 2026-12-22 看板「标为已读」加即时反馈与可见报错
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -76,6 +76,7 @@ PATCHES = [
     "2026-12-22 session-renew-cli",
     "2026-12-22 plan-delete-cleanup",
     "2026-12-22 prune-inactive-orphans",
+    "2026-12-22 alarm-ack-feedback",
 ]
 
 
