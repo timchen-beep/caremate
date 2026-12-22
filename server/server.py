@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.3.7"          # 2026-12-22 陪伴对话 CSV 导出加 UTF-8 BOM，Excel 打开不乱码
+VERSION = "1.6.3"          # 2026-12-22 编号修正：1.3.1–1.3.7 含新增字段/命令/页面能力的版本重编为 1.4.0–1.6.3
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -898,7 +898,7 @@ def renew_sessions(days=30, now=None):
     """把 sessions 表里所有配对会话的有效期推到 now+days 天，并写 refreshed_at。
 
     背景：手机端从不调 /v1/pair/refresh，2026-12-22 11-22 配对的 5 条会话过期。
-    1.3.2 起有效会话每用一次自动顺延（过期的不复活）；这个命令是给管理员救回
+    1.4.1 起有效会话每用一次自动顺延（过期的不复活）；这个命令是给管理员救回
     端上还存着令牌的旧会话用的，一次性把全部会话（含已过期）续上。固定令牌
     （users.token）本来就不在 sessions 表里、不会过期，不受影响。
     """
@@ -3237,7 +3237,7 @@ class Server(ThreadingHTTPServer):
 # 函数 prune_orphans：删掉孤儿实例（以及它们的同步映射）。两类孤儿：
 #   1. 计划行已经不存在（早期看板硬删计划留下的；云端那 9 条 late_min=691 的重复行就是这么来的）；
 #   2. 计划还在但已删/停用（active=0），实例却还是没处理完的 pending/notified/snoozed/escalated。
-#      1.3.4 之前删计划不清这些，升级后它们永远挂在家属看板「今日实例」里（2026-12-22 反馈）。
+#      1.6.0 之前删计划不清这些，升级后它们永远挂在家属看板「今日实例」里（2026-12-22 反馈）。
 #      已确认 confirmed / 未确认 missed 不动——那是真实发生过的记录。
 def prune_orphans(verbose=True):
     removed = 0
@@ -3405,4 +3405,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
