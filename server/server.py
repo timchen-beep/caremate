@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.5.0"          # 2026-12-22 管理员一键顺延全部会话（救回已过期的端上旧令牌）
+VERSION = "1.6.0"          # 2026-12-22 删计划清掉没处理完的今日实例（保留已确认/未确认并标已删除）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -74,6 +74,7 @@ PATCHES = [
     "2026-12-12 companion-dialog-source",
     "2026-12-22 session-sliding-auto",
     "2026-12-22 session-renew-cli",
+    "2026-12-22 plan-delete-cleanup",
 ]
 
 
@@ -1560,8 +1561,9 @@ def scheduler_loop(stop_evt):
 def occ_view(row, conn=None):
     row = dict(row) if not isinstance(row, dict) else row
     plan = None
-    if conn is not None and not row.get("title_snap"):
-        p = conn.execute("SELECT title,kind,dose,note FROM plans WHERE id=?", (row["plan_id"],)).fetchone()
+    if conn is not None:
+        # 连计划一起查：一是老实例没快照时补标题等字段，二是看板要知道计划是不是已经删了/停用了
+        p = conn.execute("SELECT title,kind,dose,note,active FROM plans WHERE id=?", (row["plan_id"],)).fetchone()
         plan = dict(p) if p else None
     due_local = local_dt(row["due_at"])
     return {
@@ -1576,6 +1578,7 @@ def occ_view(row, conn=None):
         "time_local": due_local.strftime("%H:%M") if due_local else "",
         "date_local": due_local.strftime("%Y-%m-%d") if due_local else "",
         "state": row["state"], "level": row["level"],
+        "plan_deleted": bool(plan is not None and not plan.get("active", 1)),
         "snooze_count": row["snooze_count"],
         "snoozes": row["snooze_count"],            # 兼容旧前端
         "snooze_left": max(0, CONFIG["snooze_max"] - row["snooze_count"]),
@@ -2091,10 +2094,15 @@ def save_plan(user_id, body, plan_id=None):
             conn.execute("UPDATE plans SET active=?,updated_at=? WHERE id=? AND user_id=?",
                          (1 if body.get("active", 1) else 0, iso(utc_now()), plan_id, user_id))
             if not body.get("active", 1):
-                # 停用/删除：还没提醒过的实例直接撤掉，别让已经取消的药继续响
+                # 停用/删除：该计划所有还没处理完的实例（待提醒/已通知/已推迟/已升级）一起撤掉。
+                # 以前只删「pending 且还没到点」的：已到点的 pending、notified、snoozed、
+                # escalated 全留着，而调度器 JOIN plans active=1 又不再处理它们——手机把
+                # 计划删干净了，家属看板「今日实例」还一直挂着这些药（2026-12-22 反馈）。
+                # 已确认（confirmed）与未确认（missed）保留：那是当天真实发生的服药/漏服
+                # 记录，统计和历史要留；看板用 occ_view 的 plan_deleted 给它们标「计划已删除」。
                 conn.execute("DELETE FROM occurrences WHERE plan_id=? AND user_id=?"
-                             " AND state='pending' AND due_at > ?",
-                             (plan_id, user_id, iso(utc_now())))
+                             " AND state IN ('pending','notified','snoozed','escalated')",
+                             (plan_id, user_id))
             _bump_plan_sync(conn, plan_id)
         return {"id": plan_id}
 
