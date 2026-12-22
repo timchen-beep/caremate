@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.40.42"          # 2026-12-22 会话在用自动顺延（手机端不调 refresh）
+VERSION = "1.40.43"          # 2026-12-22 会话在用自动顺延（手机端不调 refresh）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
