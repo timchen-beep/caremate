@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.41.5"          # 2026-12-22 管理员一键顺延全部会话（救回已过期的端上旧令牌）
+VERSION = "1.41.6"          # 2026-12-22 管理员一键顺延全部会话（救回已过期的端上旧令牌）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
