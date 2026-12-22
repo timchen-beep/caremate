@@ -1,5 +1,5 @@
 <!-- 作用：函数索引：每个函数一行说明（由代码里的「函数 xxx：…」注释生成，勿手改） -->
-# 函数索引（183 个）
+# 函数索引（184 个）
 
 | 文件 | 函数 | 说明 |
 |---|---|---|
@@ -134,6 +134,7 @@
 | `server/server.py` | `purge_companion` | 按天归档超过保留期就删（隐私上"不无限留"） |
 | `server/server.py` | `purge_sessions` | 清掉过期会话与僵尸会话 |
 | `server/server.py` | `raise_alarm` | 生成一条告警：写库 + 入 outbox + 触发通知 |
+| `server/server.py` | `renew_sessions` | 管理员一键把全部配对会话顺延 N 天（含已过期的） |
 | `server/server.py` | `reset_data` | 清空业务数据（账号、绑定、令牌保留），演示库重来不用删文件 |
 | `server/server.py` | `revoke_sessions` | 下线会话——all=True 时清掉除当前这条以外的全部（令牌泄露时用） |
 | `server/server.py` | `routine_check` | 把「已经过完的整天」里算出来的作息异常落成告警 |
