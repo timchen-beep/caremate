@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.40.48"          # 2026-12-22 会话在用自动顺延（手机端不调 refresh）
+VERSION = "1.41.0"          # 2026-12-22 管理员一键顺延全部会话（救回已过期的端上旧令牌）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -73,6 +73,7 @@ PATCHES = [
     "2026-12-10 companion-write-elder-only",
     "2026-12-12 companion-dialog-source",
     "2026-12-22 session-sliding-auto",
+    "2026-12-22 session-renew-cli",
 ]
 
 
@@ -886,6 +887,28 @@ def purge_sessions(keep_days=90, now=None):
         conn.commit()
         left = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
     return {"expired": expired, "stale": stale, "left": left}
+
+
+# 函数 renew_sessions：管理员一键把全部配对会话顺延 N 天（含已过期的）
+def renew_sessions(days=30, now=None):
+    """把 sessions 表里所有配对会话的有效期推到 now+days 天，并写 refreshed_at。
+
+    背景：手机端从不调 /v1/pair/refresh，2026-12-22 11-22 配对的 5 条会话过期。
+    1.4.1 起有效会话每用一次自动顺延（过期的不复活）；这个命令是给管理员救回
+    端上还存着令牌的旧会话用的，一次性把全部会话（含已过期）续上。固定令牌
+    （users.token）本来就不在 sessions 表里、不会过期，不受影响。
+    """
+    now = now or utc_now()
+    days = max(1, int(days))
+    exp = iso(now + timedelta(days=days))
+    now_s = iso(now)
+    with connect() as conn:
+        was_expired = conn.execute("SELECT COUNT(*) c FROM sessions WHERE expires_at<>'' AND expires_at<?",
+                                   (now_s,)).fetchone()["c"]
+        renewed = conn.execute("UPDATE sessions SET expires_at=?, refreshed_at=?", (exp, now_s)).rowcount
+        conn.commit()
+        left = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()["c"]
+    return {"renewed": renewed, "was_expired": was_expired, "days": days, "expires_at": exp, "left": left}
 
 
 # 函数 purge_companion：按天归档超过保留期就删（隐私上"不无限留"）
@@ -3244,6 +3267,10 @@ def main():
                     help="删掉计划已不存在的实例（看板硬删计划留下的孤儿），启动时也会自动跑一次")
     ap.add_argument("--prune-sessions", action="store_true",
                     help="清掉已过期与超过 90 天没续期的配对会话（服务运行时每小时也会自动清一次）")
+    ap.add_argument("--renew-sessions", action="store_true",
+                    help="把全部配对会话（含已过期的）顺延 --renew-days 天，救回端上还存着的旧令牌")
+    ap.add_argument("--renew-days", type=int, default=30, metavar="N",
+                    help="--renew-sessions 的顺延天数，默认 30")
     ap.add_argument("--prune-companion", action="store_true",
                     help="清掉按天归档里超过保留期的陪伴记录（默认 90 天，见 --keep-days）")
     ap.add_argument("--keep-days", type=int, default=90, metavar="N",
@@ -3268,6 +3295,11 @@ def main():
         res = purge_sessions()
         print("会话清理：过期 %d 条、超过 90 天未续期 %d 条，剩余 %d 条"
               % (res["expired"], res["stale"], res["left"]))
+        return
+    if args.renew_sessions:
+        res = renew_sessions(days=args.renew_days)
+        print("会话续期：%d 条全部顺延到 %s（其中原本已过期 %d 条），剩余 %d 条"
+              % (res["renewed"], res["expires_at"], res["was_expired"], res["left"]))
         return
     if args.prune_companion:
         res = purge_companion(keep_days=args.keep_days)
