@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 26 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/会话自动顺延/一键顺延全部会话/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 27 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/会话自动顺延/一键顺延全部会话/删计划清理未处理实例/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -397,6 +397,56 @@ if _rr:
 check("管理员一键顺延全部会话（过期也救回）",
       _rn.returncode == 0 and _cr == 200 and _rn_ok,
       "命令=%s 之后 v1=%s 新到期=%s" % ((_rn.stdout or _rn.stderr or "").strip()[:60], _cr, _rr and _rr[0]))
+
+
+# ---- 删计划清掉未处理完的实例：已确认/未确认保留并标「计划已删除」 ----
+# 背景（2026-12-22 反馈）：手机上把计划删干净了，家属看板「今日实例」还一直显示。
+# 以前 active=0 只删 pending 且还没到点的实例；已到点的 pending、notified、snoozed、
+# escalated 都留着，调度器又只扫 active=1 的计划，这些实例既不推进也不消失。
+_c27, _p27 = call("/api/v1/plans", FAM, {"user_id": "u-elder", "title": "删计划探针",
+                                         "kind": "medication", "times": ["00:01", "00:02", "00:03"],
+                                         "rule": {"kind": "daily"}}, method="POST")
+_pid27 = (_p27 or {}).get("id") or ""
+subprocess.run([sys.executable, "-c", "import server; server.occurrences('u-elder')"], cwd=BASE,
+               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+_today27 = datetime.now().strftime("%Y-%m-%d")
+_con = sqlite3.connect(_db)
+_rows27 = _con.execute(
+    "SELECT id FROM occurrences WHERE plan_id=? AND substr(COALESCE(NULLIF(slot_local,''), due_at),1,10)=? ORDER BY due_at",
+    (_pid27, _today27)).fetchall()
+_ids27 = [r[0] for r in _rows27]
+_ok27 = False
+_detail27 = "没物化出今天的 3 条实例：%s" % (_ids27,)
+if len(_ids27) >= 3:
+    _conf27, _miss27, _pend27 = _ids27[0], _ids27[1], _ids27[2]
+    _now27 = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+    _future27 = (datetime.utcnow() + timedelta(minutes=20))
+    _con.execute("UPDATE occurrences SET state='confirmed', confirmed_at=? WHERE id=?", (_now27, _conf27))
+    _con.execute("UPDATE occurrences SET state='missed', missed_at=? WHERE id=?", (_now27, _miss27))
+    # 没处理完的那条挪到 20 分钟后，避开测试期间调度器把它判成 missed 的竞态
+    _con.execute("UPDATE occurrences SET state='notified', notified_at=?, due_at=?, slot_local=? WHERE id=?",
+                 (_now27, _future27.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  _future27.strftime("%Y-%m-%d %H:%M"), _pend27))
+    _con.commit()
+    _con.close()
+    _d27, _ = call("/api/v1/plans/%s?user_id=u-elder" % _pid27, FAM, None, method="DELETE")
+    _c27b, _ov27 = call("/api/v1/overview?user_id=u-elder&days=7", FAM)
+    _con = sqlite3.connect(_db)
+    _left27 = _con.execute("SELECT id, state FROM occurrences WHERE plan_id=?", (_pid27,)).fetchall()
+    _con.close()
+    _leftstates27 = sorted(r[1] for r in _left27)
+    _shown27 = sorted((o.get("state"), bool(o.get("plan_deleted"))) for o in
+                      ((_ov27 or {}).get("occurrences") or []) if o.get("plan_id") == _pid27)
+    _ok27 = (_d27 == 200 and _leftstates27 == ["confirmed", "missed"] and len(_left27) == 2
+             and ("confirmed", True) in _shown27 and ("missed", True) in _shown27
+             and ("notified", True) not in _shown27)
+    _detail27 = "删=%s 库里剩=%s 看板=%s" % (_d27, _leftstates27, _shown27)
+    _con = sqlite3.connect(_db)
+    _con.execute("DELETE FROM occurrences WHERE plan_id=?", (_pid27,))
+    _con.execute("DELETE FROM plans WHERE id=?", (_pid27,))
+    _con.commit()
+    _con.close()
+check("删计划清掉未处理完的实例（确认/未确认保留并标已删除）", _ok27, _detail27)
 
 print("=" * 74)
 for name, ok, detail in OUT:
