@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.32.12"          # 2026-12-22 看板「标为已读」加即时反馈与可见报错
+VERSION = "1.32.13"          # 2026-12-22 陪伴对话 CSV 导出加 UTF-8 BOM，Excel 打开不乱码
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -77,6 +77,7 @@ PATCHES = [
     "2026-12-22 plan-delete-cleanup",
     "2026-12-22 prune-inactive-orphans",
     "2026-12-22 alarm-ack-feedback",
+    "2026-12-22 companion-csv-bom",
 ]
 
 
