@@ -398,7 +398,7 @@ def main():
     st_md, md = raw("/v1/companion/export?device_id=%s&day=%s&format=md" % (day_dev, yday))
     st_csv, csv_txt = raw("/v1/companion/export?device_id=%s&day=%s&format=csv" % (day_dev, yday))
     ok_exp = (st_md == 200 and "昨天的原文" in md and "昨天的摘要" in md
-              and st_csv == 200 and csv_txt.startswith("time,role,text"))
+              and st_csv == 200 and csv_txt.startswith("\ufefftime,role,text"))
     check("陪伴原文导出 Markdown / CSV", ok_exp,
           "md %s %d 字节；csv %s %d 字节" % (st_md, len(md.encode("utf-8")), st_csv, len(csv_txt.encode("utf-8"))))
 
