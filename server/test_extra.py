@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 24 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 25 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/会话自动顺延/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -341,6 +341,37 @@ _con.commit()
 _con.close()
 check("过期与僵尸会话可一键清理", _pr.returncode == 0 and _gone == 0 and _kept == 1,
       "%s；续期过的老会话留下=%s" % ((_pr.stdout or _pr.stderr or "").strip()[:90], _kept))
+
+
+# ---- 会话在用自动顺延：手机端不调 /v1/pair/refresh，30 天到期那天就会 401 ----
+_now2 = datetime.utcnow()
+_con = sqlite3.connect(_db)
+_con.execute("INSERT OR REPLACE INTO sessions (token,user_id,elder_id,label,created_at,expires_at,refreshed_at)"
+             " VALUES (?,?,?,?,?,?,?)",
+             ("ses-autorenew-reg", "u-family", "u-elder", "自动续期探针",
+              (_now2 - timedelta(days=29)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              (_now2 + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"), ""))
+_con.execute("INSERT OR REPLACE INTO sessions (token,user_id,elder_id,label,created_at,expires_at,refreshed_at)"
+             " VALUES (?,?,?,?,?,?,?)",
+             ("ses-dead-reg", "u-family", "u-elder", "已过期探针",
+              "2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z", ""))
+_con.commit(); _con.close()
+_ca, _ = call("/v1/state?since=0", "ses-autorenew-reg")
+_cb, _ = call("/v1/state?since=0", "ses-dead-reg")
+_con = sqlite3.connect(_db)
+_ra = _con.execute("SELECT expires_at, refreshed_at FROM sessions WHERE token='ses-autorenew-reg'").fetchone()
+_rd = _con.execute("SELECT expires_at FROM sessions WHERE token='ses-dead-reg'").fetchone()
+_con.execute("DELETE FROM sessions WHERE token IN ('ses-autorenew-reg','ses-dead-reg')")
+_con.commit(); _con.close()
+_ok_exp = False
+if _ra:
+    try:
+        _ok_exp = datetime.strptime(_ra[0], "%Y-%m-%dT%H:%M:%SZ") > _now2 + timedelta(days=25)
+    except Exception:
+        pass
+check("会话在用自动顺延（过期的仍 401 不复活）",
+      _ca == 200 and _cb == 401 and _ok_exp and bool(_ra[1]) and _rd and _rd[0] == "2020-01-02T00:00:00Z",
+      "在用=%s 过期=%s 新到期=%s 续期时间=%s" % (_ca, _cb, _ra and _ra[0], _ra and _ra[1]))
 
 print("=" * 74)
 for name, ok, detail in OUT:
