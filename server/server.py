@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.40.40"          # 2026-12-12 对话来源字段（local/cloud）预留
+VERSION = "1.40.41"          # 2026-12-22 会话在用自动顺延（手机端不调 refresh）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -72,6 +72,7 @@ PATCHES = [
     "2026-12-10 companion-export",
     "2026-12-10 companion-write-elder-only",
     "2026-12-12 companion-dialog-source",
+    "2026-12-22 session-sliding-auto",
 ]
 
 
@@ -720,6 +721,16 @@ def user_by_token(token):
             return None
         if parse_iso(ses["expires_at"]) and parse_iso(ses["expires_at"]) < utc_now():
             return None
+        # 会话在用就自动顺延：手机端从来不调 /v1/pair/refresh，30 天一到直接 401
+        # （2026-12-22 线上 11-22 配对的三条「家属-女儿」会话就这样过期了）。
+        # 只续还有效的会话、且距上次续期（或创建）满 1 天才写一次；已过期的不复活，
+        # 只能用配对码重新配对。固定令牌走上面的 users 分支，不经过这里。
+        now = utc_now()
+        last = parse_iso(ses["refreshed_at"] or "") or parse_iso(ses["created_at"] or "")
+        if not last or now - last >= timedelta(days=1):
+            conn.execute("UPDATE sessions SET expires_at=?, refreshed_at=? WHERE token=?",
+                         (iso(now + timedelta(days=30)), iso(now), token))
+            conn.commit()
         owner = conn.execute("SELECT * FROM users WHERE id=?", (ses["user_id"],)).fetchone()
     user = dict(owner) if owner else {"id": ses["user_id"], "name": "照护者", "role": "family",
                                       "bind_code": None, "tz": CONFIG["tz"]}
