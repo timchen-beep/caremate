@@ -441,11 +441,25 @@ if len(_ids27) >= 3:
              and ("confirmed", True) in _shown27 and ("missed", True) in _shown27
              and ("notified", True) not in _shown27)
     _detail27 = "删=%s 库里剩=%s 看板=%s" % (_d27, _leftstates27, _shown27)
+    # 模拟升级前留下的老残留：计划已停用(active=0)，库里还挂着一条没处理完的 pending 实例
     _con = sqlite3.connect(_db)
+    _con.execute("INSERT INTO occurrences (id,user_id,plan_id,slot_local,due_at,title_snap,kind_snap,state,updated_at)"
+                 " VALUES (?,?,?,?,?,?,?,?,?)",
+                 ("occ-stale-27", "u-elder", _pid27, _future27.strftime("%Y-%m-%d %H:%M") + "",
+                  _future27.strftime("%Y-%m-%dT%H:%M:%SZ"), "过期残留", "medication", "pending", _now27))
+    _con.commit()
+    _con.close()
+    _pr = subprocess.run([sys.executable, "-c", "import server; server.prune_orphans()"], cwd=BASE,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    _con = sqlite3.connect(_db)
+    _left2 = sorted(r[0] for r in _con.execute("SELECT state FROM occurrences WHERE plan_id=?", (_pid27,)).fetchall())
+    _stale_gone = _con.execute("SELECT COUNT(*) FROM occurrences WHERE id='occ-stale-27'").fetchone()[0] == 0
     _con.execute("DELETE FROM occurrences WHERE plan_id=?", (_pid27,))
     _con.execute("DELETE FROM plans WHERE id=?", (_pid27,))
     _con.commit()
     _con.close()
+    _ok27 = _ok27 and _stale_gone and _left2 == ["confirmed", "missed"]
+    _detail27 = _detail27 + "；启动清扫后剩=%s 老残留已清=%s" % (_left2, _stale_gone)
 check("删计划清掉未处理完的实例（确认/未确认保留并标已删除）", _ok27, _detail27)
 
 print("=" * 74)
