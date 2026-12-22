@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：新增能力 25 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/会话自动顺延/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
+# 作用：新增能力 26 项（含同步日志/会话/作息/作息时区回归/作息告警/按 sid 下线/过期与僵尸会话清理/会话自动顺延/一键顺延全部会话/告警整批确认/陪伴归档保留期）：七天预览、传感器事件、通知通道、专注模式、--demo/--preview、补建静默、outbox 窗口
 """本轮新增能力的冒烟测试：排程预览、传感器、通知通道、kiosk、（demo 预设由 CLI 验）。"""
 
 import json
@@ -372,6 +372,31 @@ if _ra:
 check("会话在用自动顺延（过期的仍 401 不复活）",
       _ca == 200 and _cb == 401 and _ok_exp and bool(_ra[1]) and _rd and _rd[0] == "2020-01-02T00:00:00Z",
       "在用=%s 过期=%s 新到期=%s 续期时间=%s" % (_ca, _cb, _ra and _ra[0], _ra and _ra[1]))
+
+
+# ---- 管理员一键顺延全部会话：救回端上还存着旧令牌的过期会话 ----
+_con = sqlite3.connect(_db)
+_con.execute("INSERT OR REPLACE INTO sessions (token,user_id,elder_id,label,created_at,expires_at,refreshed_at)"
+             " VALUES (?,?,?,?,?,?,?)",
+             ("ses-renew-reg", "u-family", "u-elder",
+              "一键续期探针", "2020-01-01T00:00:00Z", "2020-01-02T00:00:00Z", ""))
+_con.commit(); _con.close()
+_rn = subprocess.run([sys.executable, "server.py", "--renew-sessions"], cwd=BASE,
+                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+_cr, _ = call("/v1/state?since=0", "ses-renew-reg")
+_con = sqlite3.connect(_db)
+_rr = _con.execute("SELECT expires_at, refreshed_at FROM sessions WHERE token='ses-renew-reg'").fetchone()
+_con.execute("DELETE FROM sessions WHERE token='ses-renew-reg'")
+_con.commit(); _con.close()
+_rn_ok = False
+if _rr:
+    try:
+        _rn_ok = datetime.strptime(_rr[0], "%Y-%m-%dT%H:%M:%SZ") > datetime.utcnow() + timedelta(days=25) and bool(_rr[1])
+    except Exception:
+        pass
+check("管理员一键顺延全部会话（过期也救回）",
+      _rn.returncode == 0 and _cr == 200 and _rn_ok,
+      "命令=%s 之后 v1=%s 新到期=%s" % ((_rn.stdout or _rn.stderr or "").strip()[:60], _cr, _rr and _rr[0]))
 
 print("=" * 74)
 for name, ok, detail in OUT:
