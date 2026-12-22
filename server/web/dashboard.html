@@ -562,7 +562,8 @@ function renderToday(ov) {
     const sent = o.notified_local ? '<span class="pill idle">通知 ' + esc(o.notified_local) + "</span>" : "";
     return "<tr><td>" + esc(o.time_local || o.slot.slice(11)) + "</td><td>" + esc(o.title) +
       (o.dose ? ' <span class="pill idle">' + esc(o.dose) + "</span>" : "") + "</td>" +
-      "<td>" + esc(KIND[o.kind] || o.kind) + "</td><td>" + pill(o.state) + lv + "</td>" +
+      "<td>" + esc(KIND[o.kind] || o.kind) + "</td><td>" + pill(o.state) + lv +
+      (o.plan_deleted ? ' <span class="pill idle">计划已删除</span>' : "") + "</td>" +
       "<td>" + sent + " " + (o.snooze_count || 0) + " / " + ((o.snooze_count || 0) + (o.snooze_left || 0)) + "</td>" +
       "<td>" + (ops.join("") || '<span class="pill ok">—</span>') + "</td></tr>";
   }).join("") : '<tr><td colspan="6">今天没有实例</td></tr>';
