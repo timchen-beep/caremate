@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.41.14"          # 2026-12-22 启动清扫也清「计划已删/停用但实例没处理完」的老残留
+VERSION = "1.41.15"          # 2026-12-22 启动清扫也清「计划已删/停用但实例没处理完」的老残留
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
