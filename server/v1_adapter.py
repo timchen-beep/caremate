@@ -1313,7 +1313,9 @@ def _companion_export(handler, query, user, elder):
         w.writerow(["time", "role", "text"])
         for d in data["dialogs"]:
             w.writerow([lines_ts(int(d.get("ts") or 0)), d.get("role") or "elder", d.get("text") or ""])
-        text = buf.getvalue()
+        # Excel（中文 Windows 双击直接开）不认纯 UTF-8 的 CSV，会按 ANSI 解码成乱码；
+        # 开头写 UTF-8 BOM 才会按 UTF-8 读。和 /api/v1/export.csv 保持一致。
+        text = "\ufeff" + buf.getvalue()
         ctype = "text/csv; charset=utf-8"
         name = "caremate-%s-%s.csv" % (dev, data["day"])
     else:
