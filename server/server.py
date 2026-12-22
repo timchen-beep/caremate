@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.32.11"          # 2026-12-22 看板「标为已读」加即时反馈与可见报错
+VERSION = "1.32.12"          # 2026-12-22 看板「标为已读」加即时反馈与可见报错
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
