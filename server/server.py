@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.3.4"          # 2026-12-22 删计划清掉没处理完的今日实例（保留已确认/未确认并标已删除）
+VERSION = "1.3.5"          # 2026-12-22 启动清扫也清「计划已删/停用但实例没处理完」的老残留
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -75,6 +75,7 @@ PATCHES = [
     "2026-12-22 session-sliding-auto",
     "2026-12-22 session-renew-cli",
     "2026-12-22 plan-delete-cleanup",
+    "2026-12-22 prune-inactive-orphans",
 ]
 
 
@@ -3231,14 +3232,17 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
 
-# 函数 prune_orphans：删掉"计划已经不存在"的实例（以及它们的同步映射）。
-# 为什么要有：早期看板删计划是硬删（DELETE FROM plans），实例留在库里，调度器每天照样
-# 把它们升级成 missed 并刷告警——云端那 9 条 late_min=691 的重复行就是这么来的。
+# 函数 prune_orphans：删掉孤儿实例（以及它们的同步映射）。两类孤儿：
+#   1. 计划行已经不存在（早期看板硬删计划留下的；云端那 9 条 late_min=691 的重复行就是这么来的）；
+#   2. 计划还在但已删/停用（active=0），实例却还是没处理完的 pending/notified/snoozed/escalated。
+#      1.3.4 之前删计划不清这些，升级后它们永远挂在家属看板「今日实例」里（2026-12-22 反馈）。
+#      已确认 confirmed / 未确认 missed 不动——那是真实发生过的记录。
 def prune_orphans(verbose=True):
     removed = 0
     with _lock, connect() as conn:
         rows = conn.execute("SELECT o.id FROM occurrences o LEFT JOIN plans p ON p.id=o.plan_id"
-                            " WHERE p.id IS NULL").fetchall()
+                            " WHERE p.id IS NULL OR (p.active=0 AND o.state IN"
+                            " ('pending','notified','snoozed','escalated'))").fetchall()
         ids = [r["id"] for r in rows]
         for i in range(0, len(ids), 400):
             chunk = ids[i:i + 400]
@@ -3251,7 +3255,7 @@ def prune_orphans(verbose=True):
             removed += len(chunk)
         conn.commit()
     if verbose:
-        print("孤儿实例清理：删掉 %d 条（计划已不存在的实例）" % removed)
+        print("孤儿实例清理：删掉 %d 条（计划已不存在，或计划已删/停用但实例还没处理完）" % removed)
     return removed
 
 
