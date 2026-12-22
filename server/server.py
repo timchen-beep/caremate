@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.41.20"          # 2026-12-22 陪伴对话 CSV 导出加 UTF-8 BOM，Excel 打开不乱码
+VERSION = "1.41.21"          # 2026-12-22 陪伴对话 CSV 导出加 UTF-8 BOM，Excel 打开不乱码
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
