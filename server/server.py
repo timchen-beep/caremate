@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.32.16"          # 2026-12-22 陪伴对话 CSV 导出加 UTF-8 BOM，Excel 打开不乱码
+VERSION = "1.32.17"          # 2026-12-22 编号修正：1.4.0–1.6.3 含新增字段/命令/页面能力的版本重编为 1.4.0–1.6.3
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -3405,4 +3405,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
