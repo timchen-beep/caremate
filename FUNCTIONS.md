@@ -128,7 +128,7 @@
 | `server/server.py` | `paused_dt` | plans.paused_until → 本地时区 datetime |
 | `server/server.py` | `pct` | 百分比计算，除零返回 0 |
 | `server/server.py` | `plan_times` | 取计划的提醒时刻列表（已归一成 HH:MM） |
-| `server/server.py` | `prune_orphans` | 删掉"计划已经不存在"的实例（以及它们的同步映射）。 |
+| `server/server.py` | `prune_orphans` | 删掉孤儿实例（以及它们的同步映射）。两类孤儿： |
 | `server/server.py` | `prune_sync_log` | 只留最近 N 条，避免联调几天把库写大 |
 | `server/server.py` | `publish` | 把事件写进 outbox（MQTT 桥和长轮询从这里取） |
 | `server/server.py` | `purge_companion` | 按天归档超过保留期就删（隐私上"不无限留"） |
