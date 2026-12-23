@@ -5,7 +5,7 @@ services:
     build:
       context: ..          # 构建上下文是 server/：Dockerfile 在 server/Dockerfile
       dockerfile: Dockerfile
-    image: caremate/server:1.6.3
+    image: caremate/server:1.41.29
     container_name: caremate
     restart: unless-stopped
     ports:

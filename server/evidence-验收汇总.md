@@ -1,7 +1,7 @@
-<!-- 作用：CareMate 验收汇总（2026-12-22，VERSION=1.6.3）：十套自动化逐项结果与合计 133 条断言；本文件可随时用 tools/collect_evidence.py 重跑覆盖，旧记录在 git 历史里 -->
+<!-- 作用：CareMate 验收汇总（2026-12-22，VERSION=1.41.29）：十套自动化逐项结果与合计 133 条断言；本文件可随时用 tools/collect_evidence.py 重跑覆盖，旧记录在 git 历史里 -->
 # CareMate 验收汇总（2026-12-22）
 
-后端：`server/server.py` v1.6.3 ｜ 被测地址：http://127.0.0.1:8400
+后端：`server/server.py` v1.41.29 ｜ 被测地址：http://127.0.0.1:8400
 
 | 套件 | 覆盖 | 结果 |
 |---|---|---|

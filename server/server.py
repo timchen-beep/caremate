@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.41.29"          # 2026-12-22 版本号按规则重编（原 1.3.1–1.3.7 重编为 1.4.0–1.6.3），git 历史已重写
+VERSION = "1.41.29"          # 2026-12-23 按规则逐提交重编全历史版本号（基线 1.0.0，main 顶端；详见 docs/版本与变更记录.md）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
