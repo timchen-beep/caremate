@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.6.3"          # 2026-12-22 编号修正：1.4.0–1.6.3 含新增字段/命令/页面能力的版本重编为 1.4.0–1.6.3
+VERSION = "1.6.3"          # 2026-12-22 版本号按规则重编（原 1.3.1–1.3.7 重编为 1.4.0–1.6.3），git 历史已重写
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
