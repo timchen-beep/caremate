@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.42.0"          # 2026-12-27 陪伴页对话改按时间倒序（新的一天、最新的对话在上；同分钟按上传顺序倒排）
+VERSION = "1.42.1"          # 2026-12-27 陪伴页改为「一轮对话」倒排：最新一轮在上，轮内老人从早到晚，伴伴的回复在这轮最后
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
