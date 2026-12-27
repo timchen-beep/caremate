@@ -689,7 +689,8 @@ function moodOf(one) {
   return { cls: "plain", label: "平常" };
 }
 
-// 函数 groupByDay：把对话按「本地日期」分组，返回新的一天在前
+// 函数 groupByDay：把对话按「本地日期」分组，新的一天在前；同一天也按时间倒排，最新的对话在最上面
+// 同一分钟里可能连着说好几轮（时间戳相同），这时按上传顺序倒排兜底：后说的先显示
 function groupByDay(ds) {
   const map = new Map();
   ds.forEach((d) => {
@@ -699,12 +700,22 @@ function groupByDay(ds) {
     map.get(day).push(d);
   });
   return Array.from(map.entries())
-    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-    .map(([day, items]) => ({ day: day, items: items.sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0)) }));
+    .sort((a, b) => {
+      if (a[0] === "未知日期") return 1;
+      if (b[0] === "未知日期") return -1;
+      return a[0] < b[0] ? 1 : (a[0] > b[0] ? -1 : 0);
+    })
+    .map(([day, items]) => {
+      const newestFirst = items
+        .map((d, i) => ({ d: d, i: i }))
+        .sort((a, b) => ((Number(b.d.ts) || 0) - (Number(a.d.ts) || 0)) || (b.i - a.i))
+        .map((x) => x.d);
+      return { day: day, items: newestFirst };
+    });
 }
 
 // 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）
-// 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上）
+// 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上，同一天最新的在上）
 let compDevice = "";
 let compDay = "";
 async function renderCompanion() {
