@@ -689,8 +689,12 @@ function moodOf(one) {
   return { cls: "plain", label: "平常" };
 }
 
-// 函数 groupByDay：把对话按「本地日期」分组，新的一天在前；同一天也按时间倒排，最新的对话在最上面
-// 同一分钟里可能连着说好几轮（时间戳相同），这时按上传顺序倒排兜底：后说的先显示
+// 函数 groupByDay：把对话按「本地日期」分组——新的一天在上。
+// 同一天里按「一轮对话」倒排：最新的一轮在上；轮内按时间正序，老人连着说的话从早到晚排，
+// 伴伴紧接的回复放在这一轮的最后（老人的话下面）。
+// 一轮 = 老人说的话（一句或连着好几句）+ 紧跟其后的伴伴回复；两条消息隔超过 10 分钟算新一轮，
+// 免得把很久以前没人回的话挂到后面那一轮上面。
+const TURN_GAP_MS = 10 * 60 * 1000;
 function groupByDay(ds) {
   const map = new Map();
   ds.forEach((d) => {
@@ -705,17 +709,39 @@ function groupByDay(ds) {
       if (b[0] === "未知日期") return -1;
       return a[0] < b[0] ? 1 : (a[0] > b[0] ? -1 : 0);
     })
-    .map(([day, items]) => {
-      const newestFirst = items
-        .map((d, i) => ({ d: d, i: i }))
-        .sort((a, b) => ((Number(b.d.ts) || 0) - (Number(a.d.ts) || 0)) || (b.i - a.i))
-        .map((x) => x.d);
-      return { day: day, items: newestFirst };
+    .map(([day, raw]) => {
+      // 先按时间正序排（同一毫秒保持上传顺序：老人先、伴伴后）
+      const chrono = raw
+        .map((d, i) => {
+          const n = Number(d.ts) || 0;
+          return { d: d, i: i, t: n > 1e12 ? n : n * 1000 };
+        })
+        .sort((a, b) => (a.t - b.t) || (a.i - b.i));
+      const turns = [];
+      let cur = null;
+      chrono.forEach((x) => {
+        const isElder = x.d.role === "elder";
+        // 开新一轮：还没开始 / 隔太久 / 上一轮已有伴伴回复，又来了老人新的话
+        if (!cur || (x.t - cur.last > TURN_GAP_MS) || (isElder && cur.closed)) {
+          if (cur) turns.push(cur);
+          cur = { msgs: [], first: x.t, last: x.t, closed: false };
+        }
+        cur.msgs.push(x.d);
+        cur.last = x.t;
+        if (!isElder) cur.closed = true;
+      });
+      if (cur) turns.push(cur);
+      // 最新的一轮在上；轮内保持正序，所以伴伴的回复在这一轮最下面
+      const items = turns
+        .slice()
+        .sort((a, b) => (b.first - a.first) || (b.last - a.last))
+        .reduce((acc, t) => acc.concat(t.msgs), []);
+      return { day: day, items: items };
     });
 }
 
 // 函数 renderCompanion：读陪伴快照（第二阶段计划 §3.5）
-// 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上，同一天最新的在上）
+// 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上；同一天最新的一轮在上，轮内老人的话从早到晚，伴伴的回复跟在下面）
 let compDevice = "";
 let compDay = "";
 async function renderCompanion() {
