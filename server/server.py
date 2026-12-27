@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.41.29"          # 2026-12-23 按规则逐提交重编全历史版本号（基线 1.0.0，main 顶端；详见 docs/版本与变更记录.md）
+VERSION = "1.42.0"          # 2026-12-27 陪伴页对话改按时间倒序（新的一天、最新的对话在上；同分钟按上传顺序倒排）
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
