@@ -83,6 +83,7 @@ PATCHES = [
     "2026-12-29 root-redirect-dashboard",
     "2026-12-29 overview-cards-clickable",
     "2026-12-29 changelog-model-attribution-fix",
+    "2026-12-29 midnight-test-wrap-fix",
 ]
 
 
