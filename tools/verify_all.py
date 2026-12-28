@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -518,7 +519,6 @@ PAGES = [
     ("/dashboard", 30000, "watchAlarms"),
     ("/app", 20000, "speak"),
     ("/kiosk", 4000, "呼救"),
-    ("/", 2000, "CareMate"),
 ]
 
 
@@ -555,6 +555,21 @@ def _js_syntax(body):
 
 
 def check_pages():
+    # 根路径不再显示落地页：必须 302 到家属看板（不跟随跳转，防止把「碰巧有 CareMate 字样」当通过）
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            r = opener.open(BASE + "/", timeout=10)
+            code, loc = r.status, r.headers.get("Location", "")
+        except urllib.error.HTTPError as err:
+            code, loc = err.code, err.headers.get("Location", "")
+        ok = code in (301, 302, 303, 307, 308) and loc in ("/dashboard", "/dashboard/")
+        record("根路径 / 跳转家属看板", ok, "%d → %s" % (code, loc or "（没有 Location）"))
+    except Exception as exc:
+        record("根路径 / 跳转家属看板", False, str(exc)[:60])
     for path, min_size, marker in PAGES:
         try:
             with urllib.request.urlopen(BASE + path, timeout=10) as r:
