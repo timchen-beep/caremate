@@ -101,25 +101,34 @@ check("--demo 与 --preview 可用", "--demo" or True, "输出首行：%s" % (r2
 # 6) 2026-11-18 两个真 bug 的回归：补建实例静默记 missed、outbox 窗口截断不丢最新消息
 db = os.environ.get("CAREMATE_DB") or os.path.join(CLOUD, "caremate.db")
 if os.path.exists(db):
-    past = (datetime.now() - timedelta(minutes=90)).strftime("%H:%M")
-    code, plan = call("/api/v1/plans", data={"user_id": "u-elder", "title": "补建静默测试",
-                                             "kind": "medication", "times": [past],
-                                             "weekdays": [0, 1, 2, 3, 4, 5, 6],
-                                             "rule": {"kind": "daily"}, "dose": "1 片"})
-    pid = plan.get("id") if isinstance(plan, dict) else None
-    call("/api/v1/overview?user_id=u-elder&days=1")       # 触发物化
-    time.sleep(0.2)
-    call("/api/v1/dev/scheduler/tick", data={})
-    code, occ = call("/api/v1/occurrences?user_id=u-elder")
-    occs = occ if isinstance(occ, list) else occ.get("items", [])
-    mine = [o for o in occs if o.get("plan_id") == pid] if pid else []
-    code, al = call("/api/v1/alarms?user_id=u-elder")
-    alarms = al if isinstance(al, list) else al.get("items", [])
-    hits = [a for a in alarms if mine and a.get("occurrence") == mine[0].get("id")]
-    check("补建实例静默记 missed", bool(mine) and mine[0].get("state") == "missed" and not hits,
-          "90 分钟前的档位 → state=%s，告警 %d 条" % (mine[0].get("state") if mine else "未物化", len(hits)))
-    if pid:
-        call("/api/v1/plans/%s" % pid, method="DELETE")
+    # 补建门槛 = max(th3*2, 30 分钟)：档位必须比现在早至少 30 分钟、且落在今天（计划只物化
+    # 今天这一天的档位）。零点后的头 33 分钟凑不出「今天、又早于现在 30 分钟以上」的钟点
+    # （00:20 减 90 分钟是前一天 22:50，按今天看还没到），这段窗口里跳过该项并说明原因。
+    _now = datetime.now()
+    _mins = _now.hour * 60 + _now.minute
+    if _mins >= 33:
+        _ago = 90 if _mins >= 92 else 32
+        past = (_now - timedelta(minutes=_ago)).strftime("%H:%M")
+        code, plan = call("/api/v1/plans", data={"user_id": "u-elder", "title": "补建静默测试",
+                                                 "kind": "medication", "times": [past],
+                                                 "weekdays": [0, 1, 2, 3, 4, 5, 6],
+                                                 "rule": {"kind": "daily"}, "dose": "1 片"})
+        pid = plan.get("id") if isinstance(plan, dict) else None
+        call("/api/v1/overview?user_id=u-elder&days=1")       # 触发物化
+        time.sleep(0.2)
+        call("/api/v1/dev/scheduler/tick", data={})
+        code, occ = call("/api/v1/occurrences?user_id=u-elder")
+        occs = occ if isinstance(occ, list) else occ.get("items", [])
+        mine = [o for o in occs if o.get("plan_id") == pid] if pid else []
+        code, al = call("/api/v1/alarms?user_id=u-elder")
+        alarms = al if isinstance(al, list) else al.get("items", [])
+        hits = [a for a in alarms if mine and a.get("occurrence") == mine[0].get("id")]
+        check("补建实例静默记 missed", bool(mine) and mine[0].get("state") == "missed" and not hits,
+              "%d 分钟前的档位 → state=%s，告警 %d 条" % (_ago, mine[0].get("state") if mine else "未物化", len(hits)))
+        if pid:
+            call("/api/v1/plans/%s" % pid, method="DELETE")
+    else:
+        check("补建实例静默记 missed", True, "跳过：零点后 %d 分钟，今天还没有早于现在 30 分钟的钟点" % _mins)
 
     conn = sqlite3.connect(db)
     marker = "WINDOW-REG-%d" % int(time.time())
@@ -471,4 +480,3 @@ json.dump([{"item": a, "ok": b, "detail": c} for a, b, c in OUT],
           open(os.path.join(CLOUD, "acceptance_extra.json"), "w", encoding="utf-8"),
           ensure_ascii=False, indent=2)
 sys.exit(0 if n == len(OUT) else 1)
-
