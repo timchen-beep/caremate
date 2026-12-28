@@ -34,7 +34,7 @@
   :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   a{color:inherit}
 
-  /* ---------- 左侧导航（桌面）/ 底部导航（手机） ---------- */
+  /* ---------- 左侧导航（只做网页桌面端，不做手机） ---------- */
   .app{display:flex;min-height:100vh}
   .side{position:fixed;left:0;top:0;bottom:0;width:232px;z-index:30;display:flex;flex-direction:column;
         padding:26px 16px 22px;color:#F6EFDF;overflow:hidden;
@@ -221,83 +221,64 @@
   .bub .ts{font-size:11px;color:var(--faint);text-align:right;margin-top:3px}
   .export-row{display:flex;gap:10px;flex-wrap:wrap}
 
-  /* ---------- 窄屏 ---------- */
-  @media (max-width:1180px){
-    .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
-    .hero{grid-column:1/-1;min-height:144px}
-  }
-  @media (max-width:960px){
-    .side{left:0;right:0;top:auto;bottom:0;width:auto;height:62px;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));
-          flex-direction:row;align-items:center;overflow:visible;
-          background:linear-gradient(180deg,#1F4135,#162F28);box-shadow:0 -10px 28px rgba(20,40,32,.25)}
-    .side::after,.brand,.side-foot{display:none}
-    .tabs{flex-direction:row;display:grid;grid-template-columns:repeat(7,1fr);gap:0;width:100%;height:100%}
-    .tab{flex-direction:column;justify-content:center;align-items:center;gap:3px;padding:4px 2px;border-radius:12px;
-         font-size:10.5px;line-height:1.2;text-align:center;letter-spacing:0;white-space:nowrap}
-    .tab svg{width:20px;height:20px}
-    .tab.on{background:rgba(246,239,223,.14);box-shadow:none}
-    .main{margin-left:0;padding-bottom:76px}
-    header.topbar{padding:18px 16px 4px;align-items:center;gap:10px}
-    .hello h1{font-size:25px}
-    .hello p{font-size:12px;margin-top:3px}
-    .top-right{width:100%;justify-content:flex-start;gap:8px}
-    .tok{flex:1;min-width:0}
-    .tok input{width:100%;min-width:0}
-    .wrap{padding:10px 16px 96px}
-    .panel{padding:16px 14px;border-radius:20px;margin-bottom:14px}
-    .panel h2{font-size:18px}
-    body.has-sos{padding-top:120px}
-  }
-  @media (max-width:860px){
-    table{display:block;width:100%}
-    thead{display:none}
-    tbody{display:flex;flex-direction:column;gap:10px;width:100%}
-    tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px 12px;background:#FCF8EF;
-             border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0}
-    tbody tr:hover td{background:transparent}
-    tbody td{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:none;padding:0;min-width:0;font-size:14px;
-             text-align:left;white-space:normal;overflow-wrap:anywhere}
-    #alarmRows td:nth-child(4){min-width:0}
-    tbody td::before{content:attr(data-label);font-size:11px;letter-spacing:.04em;color:var(--faint);font-weight:500;line-height:1.4}
-    tbody td[colspan]{grid-column:1/-1;align-items:center;text-align:center;color:var(--muted);padding:14px 4px}
-    tbody td[colspan]::before{display:none}
-    tbody td:has(button){grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:8px;align-items:center;margin-top:2px}
-    tbody td:has(button)::before{display:none}
-    tbody td .btn.tiny{margin-left:0;min-height:36px;padding:7px 15px;font-size:13px}
-    #todayRows td.c-time{font-size:15px}
-    #todayRows td.c-ops{justify-content:flex-start}
-    .bub{max-width:86%}
-    .kv{grid-template-columns:96px 1fr;font-size:13.5px;gap:8px 10px}
-    .chart{gap:12px;height:180px}
-    .bar{flex:1 1 0;min-width:0}
-  }
-  @media (max-width:640px){
-    .cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
-    .hero{min-height:0;padding:14px 18px;grid-column:1/-1}
-    .hero-label{font-size:12px}
-    .hero-value{font-size:38px;margin:0 0 4px}
-    .hero-sub{font-size:12px}
-    .ring{width:72px;height:72px}
-    .ring::before{inset:7px}
-    .ring svg{width:24px;height:24px}
-    .metric{min-height:0;padding:10px 6px;flex-direction:column;flex-wrap:nowrap;align-items:center;text-align:center;gap:2px}
-    .metric .ico{display:none}
-    .metric .k{font-size:11px;white-space:nowrap;letter-spacing:0}
-    .metric .v{font-size:21px;margin:2px 0 0;line-height:1.2;letter-spacing:-.2px}
-    .metric .note{display:none}
-    .panel{margin-bottom:12px}
-    .panel h2{font-size:17px;margin-bottom:10px}
-    .wrap{padding:6px 12px 92px}
-    header.topbar{padding:14px 14px 2px}
-    .hello h1{font-size:23px}
-    .tok>span:first-child{display:none}
-    .tok{padding-left:12px}
-    .app-link{display:none}
-    form.inline label,.inline label{flex:1 1 140px;min-width:0}
-    form.inline input,form.inline select,.inline input,.inline select{width:100% !important;min-width:0}
-    .inline .btn{flex:1 1 auto}
-    .panel h2 .btn.tiny{margin-left:0}
-    .toastline{left:12px;right:12px;top:78px;max-width:none}
+  /* ---------- 桌面端专用（不做手机页面，最小宽度固定，窗口窄了横向滚动） ---------- */
+  body{min-width:1120px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;scroll-behavior:smooth}
+
+  /* ---------- 动效：克制，只做淡入、轻抬、数字滚动，减少刷新的跳动 ---------- */
+  @property --p{syntax:"<number>";inherits:false;initial-value:0}
+  .ring{transition:--p .85s cubic-bezier(.2,.7,.2,1)}
+  .tab{position:relative;transition:background .22s ease,color .22s ease,transform .18s ease}
+  .tab::before{content:"";position:absolute;left:2px;top:9px;bottom:9px;width:3px;border-radius:3px;background:#E7C88F;
+        transform:scaleY(0);transform-origin:center;opacity:0;transition:transform .22s ease,opacity .22s ease}
+  .tab.on::before{transform:scaleY(1);opacity:1}
+  .tab:hover{transform:translateX(2px)}
+  .tab.on:hover{transform:none}
+
+  .btn{transition:background .2s ease,border-color .2s ease,opacity .2s ease,transform .12s ease,box-shadow .2s ease}
+  .btn:hover{box-shadow:0 6px 16px -10px rgba(30,61,51,.5)}
+  .btn:active{transform:translateY(1px) scale(.985)}
+  .btn:disabled{transform:none;box-shadow:none}
+
+  .metric{transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease}
+  .metric:hover{transform:translateY(-3px);border-color:var(--line-2);box-shadow:0 24px 44px -28px rgba(30,61,51,.42)}
+  .panel{transition:box-shadow .25s ease,border-color .25s ease}
+  .panel:hover{box-shadow:0 22px 46px -32px rgba(30,61,51,.4),0 1px 0 rgba(30,61,51,.02)}
+  .app-link,.tok{transition:color .2s ease,border-color .2s ease,background .2s ease}
+  .app-link:hover{border-bottom-color:var(--sage)}
+  input,select{transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+  tbody td{transition:background .18s ease}
+
+  .hero{background:linear-gradient(118deg,#1D3B31 0%,#264D3F 50%,#1D3B31 100%);background-size:180% 100%;
+        animation:heroDrift 16s ease-in-out infinite alternate}
+
+  /* 切分区：整块淡入 + 子块错开升起 */
+  #v-today,#v-plans,#v-records,#v-companion,#v-stats,#v-alarms,#v-cloud{display:block}
+  .page-in{animation:pageIn .3s cubic-bezier(.2,.7,.2,1) both}
+  .page-in > *{animation:riseIn .4s cubic-bezier(.2,.7,.2,1) both}
+  .page-in > *:nth-child(2){animation-delay:.045s}
+  .page-in > *:nth-child(3){animation-delay:.09s}
+  .page-in > *:nth-child(4){animation-delay:.13s}
+  .page-in > *:nth-child(5){animation-delay:.17s}
+
+  /* 折线/柱状图：重画时柱子从底部长出来（数据没变就不重画，见 drawChart 里的签名） */
+  .bar .seg{transform-origin:bottom;animation:segGrow .55s cubic-bezier(.2,.7,.2,1) both}
+  .bub{animation:bubIn .32s cubic-bezier(.2,.7,.2,1) both}
+  .msg.ok,.msg.bad{animation:msgIn .24s ease both}
+
+  /* 右上角提示：滑下来、淡出 */
+  .toastline{opacity:0;transform:translateY(-8px);transition:opacity .22s ease,transform .22s ease}
+  .toastline.show{opacity:1;transform:none}
+
+  @keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes riseIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  @keyframes heroDrift{from{background-position:0% 50%}to{background-position:100% 50%}}
+  @keyframes segGrow{from{transform:scaleY(.06)}to{transform:scaleY(1)}}
+  @keyframes bubIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+  @keyframes msgIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;scroll-behavior:auto !important}
   }
 </style>
 </head>
@@ -688,11 +669,36 @@ async function api(path, opt = {}) {
   return data;
 }
 
+/* 数字滚动：只在值变化时滚，5 秒轮询值没变就不动，减少页面跳动 */
+const REDUCED = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+function animateNum(el, to, suffix) {
+  if (!el) return;
+  const sfx = suffix || "";
+  const raw = String(el.textContent || "").trim();
+  const prev = parseFloat(raw);
+  if (REDUCED || !isFinite(to) || !isFinite(prev) || /[–—]/.test(raw)) {
+    el._numTo = null; el.textContent = to + sfx; return;
+  }
+  if (el._numTo === to && el._numSfx === sfx) return;
+  el._numTo = to; el._numSfx = sfx;
+  cancelAnimationFrame(el._numRaf);
+  if (prev === to) { el.textContent = to + sfx; return; }
+  const from = prev, t0 = performance.now(), dur = 520;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(from + (to - from) * e) + sfx;
+    if (k < 1) el._numRaf = requestAnimationFrame(step);
+  };
+  el._numRaf = requestAnimationFrame(step);
+}
+
 // 函数 switchTab：切换左侧五个分区
 function switchTab(name) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
   ["today", "plans", "records", "companion", "stats", "alarms", "cloud"].forEach((k) =>
     $("v-" + k).classList.toggle("hide", k !== name));
+  const view = $("v-" + name);
+  if (view) { view.classList.remove("page-in"); void view.offsetWidth; view.classList.add("page-in"); }
   if (name === "companion") renderCompanion();   // 陪伴快照按需加载：没点进来不发请求
   if (name === "stats") renderRoutine();         // 作息同理
   if (name === "cloud") renderCloudOps();        // 同步日志与会话同理
@@ -875,6 +881,9 @@ function drawChart() {
     $("chart").innerHTML = '<div class="hint" style="margin:auto">近 7 天还没有实例</div>';
     return;
   }
+  const sig = JSON.stringify(s.by_day);
+  if ($("chart").dataset.sig === sig && $("chart").children.length) return;
+  $("chart").dataset.sig = sig;
   const max = Math.max.apply(null, s.by_day.map((d) => d.confirmed + d.missed + d.other)) || 1;
   const h = (n) => Math.round((n / max) * 100);
   $("chart").innerHTML = s.by_day.map((d) =>
@@ -1061,11 +1070,11 @@ async function renderCompanion() {
 // 函数 renderStats：渲染统计：完成率、连续天数、口径说明
 function renderStats(s) {
   const pct = s.completion == null ? null : Math.round(s.completion * 100);
-  $("kRate").textContent = pct == null ? "—" : pct + "%";
+  if (pct == null) $("kRate").textContent = "—"; else animateNum($("kRate"), pct, "%");
   const ring = $("rateRing");
   if (ring) ring.style.setProperty("--p", pct == null ? 0 : pct);
-  $("kStreak").textContent = s.streak_days == null ? "—" : s.streak_days + " 天";
-  $("kAlarm").textContent = s.alarms == null ? "—" : s.alarms;
+  if (s.streak_days == null) $("kStreak").textContent = "—"; else animateNum($("kStreak"), s.streak_days, " 天");
+  if (s.alarms == null) $("kAlarm").textContent = "—"; else animateNum($("kAlarm"), s.alarms);
   $("statsSub").textContent = "完成 " + s.confirmed + " / 未确认 " + s.missed + " / 进行中 " + s.pending;
   const c = s.caliber || {};
   $("caliber").innerHTML =
@@ -1169,7 +1178,10 @@ function clearAll() {
   state = { overview: null };
   ["todayRows", "planRows", "recRows", "alarmRows", "alertRows", "routineRows",
    "compDays", "compProfile", "compMood", "syncRows", "sessionRows"].forEach((id) => { $(id).innerHTML = ""; });
-  ["kTotal", "kDone", "kMiss", "kRate", "kStreak", "kAlarm"].forEach((id) => { $(id).textContent = "—"; });
+  ["kTotal", "kDone", "kMiss", "kRate", "kStreak", "kAlarm"].forEach((id) => {
+    const el = $(id); if (!el) return;
+    cancelAnimationFrame(el._numRaf); el._numTo = null; el.textContent = "—";
+  });
   $("heroNote").textContent = "";
   const ring = $("rateRing");
   if (ring) ring.style.setProperty("--p", 0);
@@ -1182,6 +1194,7 @@ function clearAll() {
   compDay = "";
   $("caliber").innerHTML = "";
   $("chart").innerHTML = "";
+  delete $("chart").dataset.sig;
   $("role").textContent = "未填令牌";
 }
 
@@ -1203,9 +1216,9 @@ async function refresh() {
     if (mine !== refreshSeq) return;
     state.overview = ov;
     const occ = ov.occurrences || [];
-    $("kTotal").textContent = occ.length;
-    $("kDone").textContent = occ.filter((o) => o.state === "confirmed").length;
-    $("kMiss").textContent = occ.filter((o) => o.state === "missed").length;
+    animateNum($("kTotal"), occ.length);
+    animateNum($("kDone"), occ.filter((o) => o.state === "confirmed").length);
+    animateNum($("kMiss"), occ.filter((o) => o.state === "missed").length);
     const doneN = occ.filter((o) => o.state === "confirmed").length;
     $("heroNote").textContent = occ.length ? "已确认 " + doneN + " 项" : "";
     renderToday(ov);
@@ -1537,8 +1550,14 @@ function showToastLine(text) {
   const el = $("toastLine");
   el.textContent = text;
   el.style.display = "block";
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
   clearTimeout(showToastLine._t);
-  showToastLine._t = setTimeout(() => { el.style.display = "none"; }, 5000);
+  showToastLine._t = setTimeout(() => {
+    el.classList.remove("show");
+    setTimeout(() => { if (!el.classList.contains("show")) el.style.display = "none"; }, 260);
+  }, 5000);
 }
 
 // 函数 incoming：收到新告警：弹红色横幅 + 声音 + 标题闪烁
@@ -1606,20 +1625,6 @@ if (new URLSearchParams(location.search).get("demo") === "sos") {
     message: "呼救：老人按下了呼救键（演示）", created_local: new Date().toISOString().slice(11, 16) }), 50);
 }
 
-/* 窄屏卡片：把表头抄到每个单元格的 data-label 上，手机上看表就是一张张卡片 */
-function decorateTables() {
-  document.querySelectorAll("table").forEach((t) => {
-    const ths = Array.from(t.querySelectorAll("thead th")).map((th) => th.textContent.trim());
-    t.querySelectorAll("tbody tr").forEach((tr) => {
-      Array.from(tr.children).forEach((td, i) => {
-        if (ths[i] && !td.hasAttribute("data-label")) td.setAttribute("data-label", ths[i]);
-      });
-    });
-  });
-}
-const __tblObs = new MutationObserver(decorateTables);
-document.querySelectorAll("tbody").forEach((tb) => __tblObs.observe(tb, { childList: true }));
-decorateTables();
 (function () {
   const d = new Date();
   const wd = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
