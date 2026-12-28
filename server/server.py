@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.44.0"          # 2026-12-29 家属看板改为桌面专用：去掉手机适配、补轻动效、文案经 GPT 复核
+VERSION = "1.45.0"          # 2026-12-29 根路径直达家属看板；概况卡片可点，点已完成/未确认直接筛今天的提醒
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -80,6 +80,8 @@ PATCHES = [
     "2026-12-22 companion-csv-bom",
     "2026-12-28 dashboard-redesign",
     "2026-12-29 dashboard-desktop-motion",
+    "2026-12-29 root-redirect-dashboard",
+    "2026-12-29 overview-cards-clickable",
 ]
 
 
@@ -2519,7 +2521,14 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if p in ("/", "/index.html"):
-            return self.static("index.html")
+            # 一打开就直接进家属看板：根路径不再显示落地页，原查询串（如 ?token=）原样带过去
+            loc = "/dashboard" + ("?" + u.query if u.query else "")
+            self.send_response(302)
+            self.send_header("Location", loc)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if p in ("/app", "/app/"):
             return self.static("app.html")
         if p in ("/kiosk", "/kiosk/"):
