@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.43.0"          # 2026-12-28 家属看板界面重做：暖纸松绿、左侧七分区导航、窄屏卡片与小屏适配
+VERSION = "1.44.0"          # 2026-12-29 家属看板改为桌面专用：去掉手机适配、补轻动效、文案经 GPT 复核
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -79,6 +79,7 @@ PATCHES = [
     "2026-12-22 alarm-ack-feedback",
     "2026-12-22 companion-csv-bom",
     "2026-12-28 dashboard-redesign",
+    "2026-12-29 dashboard-desktop-motion",
 ]
 
 
