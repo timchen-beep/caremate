@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.42.1"          # 2026-12-27 陪伴页改为「一轮对话」倒排：最新一轮在上，轮内老人从早到晚，伴伴的回复在这轮最后
+VERSION = "1.43.0"          # 2026-12-28 家属看板界面重做：暖纸松绿、左侧七分区导航、窄屏卡片与小屏适配
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -78,6 +78,7 @@ PATCHES = [
     "2026-12-22 prune-inactive-orphans",
     "2026-12-22 alarm-ack-feedback",
     "2026-12-22 companion-csv-bom",
+    "2026-12-28 dashboard-redesign",
 ]
 
 
