@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.45.2"          # 2026-12-29 两条零点后必挂的测试改成固定时钟子进程用例（去掉零点窗口跳过）
+VERSION = "1.45.3"          # 2026-12-29 publish/sync_branches：工作区干净但有未推提交时补推
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -85,6 +85,7 @@ PATCHES = [
     "2026-12-29 changelog-model-attribution-fix",
     "2026-12-29 midnight-test-wrap-fix",
     "2026-12-29 deterministic-clock-tests",
+    "2026-12-29 publish-push-ahead",
 ]
 
 
