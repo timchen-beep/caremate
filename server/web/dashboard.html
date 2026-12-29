@@ -1098,9 +1098,17 @@ async function renderCompanion() {
     $("compSummary").textContent = one.summary || "（这次没有带摘要）";
 
     const prof = one.profile || {};
-    const PROF_LABEL = { name: "姓名", age: "年龄", mood: "情绪", likes: "喜好", notes: "备注",
-                         tags: "标签", phone: "电话", address: "住址" };
-    const profKeys = Object.keys(prof).filter((k) => prof[k] !== "" && prof[k] !== null && prof[k] !== undefined);
+    const PROF_LABEL = { name: "姓名", call: "称呼", age: "年龄", mood: "情绪", likes: "喜好", notes: "备注",
+                         tags: "标签", phone: "电话", address: "住址", gender: "性别",
+                         caregiver_name: "照护人", caregiver_phone: "照护人电话",
+                         chronic: "慢病", allergy: "忌口" };
+    const profKeys = Object.keys(prof).filter((k) => {
+      const v = prof[k];
+      if (v === "" || v === null || v === undefined) return false;
+      if (Array.isArray(v) && !v.length) return false;
+      if (k === "age" && Number(v) <= 0) return false;   // 手机端没填年龄时传 0，不展示「0 岁」
+      return k in PROF_LABEL;                            // 只展示认识的字段，不再把英文键名直接印在页面上
+    });
     $("compProfile").innerHTML = profKeys.map((k) => {
       const v = Array.isArray(prof[k]) ? prof[k].join("、") : prof[k];
       return '<div class="k">' + esc(PROF_LABEL[k] || k) + '</div><div>' + esc(v) + "</div>";
