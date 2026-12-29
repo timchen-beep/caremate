@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CareMate · 家属 / 社区 看板</title>
+<title>CareMate · 家属看板</title>
 <style>
   /* CareMate 家属看板 · 暖纸与松绿（2026-12-28 改版）
      配色：象牙纸底 + 深松绿侧栏 + 鼠尾草绿 / 燕麦 / 赤陶橙点缀。只影响这个页面。 */
@@ -270,17 +270,17 @@
 
   /* 切分区：整块淡入 + 子块错开升起 */
   #v-today,#v-plans,#v-records,#v-companion,#v-stats,#v-alarms,#v-cloud{display:block}
-  .page-in{animation:pageIn .3s cubic-bezier(.2,.7,.2,1) both}
-  .page-in > *{animation:riseIn .4s cubic-bezier(.2,.7,.2,1) both}
+  .page-in{animation:pageIn .3s cubic-bezier(.2,.7,.2,1)}
+  .page-in > *{animation:riseIn .4s cubic-bezier(.2,.7,.2,1)}
   .page-in > *:nth-child(2){animation-delay:.045s}
   .page-in > *:nth-child(3){animation-delay:.09s}
   .page-in > *:nth-child(4){animation-delay:.13s}
   .page-in > *:nth-child(5){animation-delay:.17s}
 
   /* 折线/柱状图：重画时柱子从底部长出来（数据没变就不重画，见 drawChart 里的签名） */
-  .bar .seg{transform-origin:bottom;animation:segGrow .55s cubic-bezier(.2,.7,.2,1) both}
-  .bub{animation:bubIn .32s cubic-bezier(.2,.7,.2,1) both}
-  .msg.ok,.msg.bad{animation:msgIn .24s ease both}
+  .bar .seg{transform-origin:bottom;animation:segGrow .55s cubic-bezier(.2,.7,.2,1)}
+  .bub{animation:bubIn .32s cubic-bezier(.2,.7,.2,1)}
+  .msg.ok,.msg.bad{animation:msgIn .24s ease}
 
   /* 右上角提示：滑下来、淡出 */
   .toastline{opacity:0;transform:translateY(-8px);transition:opacity .22s ease,transform .22s ease}
@@ -297,6 +297,39 @@
     *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
       transition-duration:.01ms !important;scroll-behavior:auto !important}
   }
+
+  /* ---------- 下拉选项：自绘弹层，跟暖纸 / 墨绿主题一致 ---------- */
+  .panel:has(.cs.open){position:relative;z-index:50}
+  .cs{position:relative;display:inline-block;min-width:0}
+  .cs>select{position:absolute !important;opacity:0;pointer-events:none;width:1px !important;height:1px;left:0;top:0;border:0;padding:0;margin:0;min-width:0}
+  .cs-btn{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:42px;
+          padding:9px 14px;border:1px solid var(--line-2);border-radius:11px;background:#FFFDF8;color:var(--ink);
+          font:inherit;font-size:14px;line-height:1.3;cursor:pointer;text-align:left;white-space:nowrap;
+          transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
+  .cs-btn:hover{border-color:var(--sage)}
+  .cs-btn:focus-visible{border-color:var(--sage);box-shadow:0 0 0 3px rgba(125,156,134,.16);outline:none}
+  .cs-lbl{overflow:hidden;text-overflow:ellipsis}
+  .cs-btn svg{width:14px;height:14px;flex:none;color:var(--muted);transition:transform .2s ease}
+  .cs.open .cs-btn{border-color:var(--forest);box-shadow:0 0 0 3px rgba(125,156,134,.18)}
+  .cs.open .cs-btn svg{transform:rotate(180deg)}
+  .cs-menu{position:absolute;z-index:2000;left:0;top:calc(100% + 6px);min-width:max(100%,180px);max-width:min(440px,calc(100vw - 20px));
+           max-height:300px;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:16px;
+           background:#FFFDF7;box-shadow:0 26px 46px -22px rgba(30,61,51,.42),0 2px 6px rgba(30,61,51,.06);
+           opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .14s ease,transform .14s ease,visibility .14s;
+           scrollbar-width:thin;scrollbar-color:#CBBFA8 transparent}
+  .cs.open .cs-menu{opacity:1;visibility:visible;transform:none}
+  .cs-menu.right{left:auto;right:0}
+  .cs-menu.up{top:auto;bottom:calc(100% + 6px)}
+  .cs-menu::-webkit-scrollbar{width:6px}
+  .cs-menu::-webkit-scrollbar-thumb{background:#D4C9B4;border-radius:10px}
+  .cs-opt{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:9px 12px;border:none;
+          border-radius:10px;background:none;color:var(--ink-2);font:inherit;font-size:14px;line-height:1.4;text-align:left;
+          cursor:pointer;white-space:nowrap}
+  .cs-opt:hover,.cs-opt:focus-visible,.cs-opt.kb{background:#F2EDE0;color:var(--forest);outline:none}
+  .cs-opt.on{background:var(--forest);color:#FFF7E6;font-weight:600}
+  .cs-opt.on:hover,.cs-opt.on:focus-visible{background:var(--forest);color:#FFF7E6}
+  .cs-opt .tick{opacity:0;width:14px;height:14px;flex:none;color:#F3DDB3}
+  .cs-opt.on .tick{opacity:1}
 </style>
 </head>
 <body>
@@ -328,7 +361,7 @@
     <a class="app-link" href="/app" target="_blank">看看老人端界面 ›</a>
     <div class="tok">
       <span>令牌</span>
-      <input id="token" value="" placeholder="粘贴家属令牌" title="向项目负责人索取家属令牌，填一次会自动记住">
+      <input id="token" value="" placeholder="粘贴家属令牌">
       <span id="role" class="pill info">—</span>
     </div>
     <button class="btn" id="btnReload" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.5 4L20 15"/><path d="M20 20v-5h-5"/></svg>刷新</button>
@@ -389,20 +422,19 @@
         <button type="button" class="chip on" data-today-filter="all">全部</button>
         <button type="button" class="chip" data-today-filter="confirmed">已完成</button>
         <button type="button" class="chip" data-today-filter="missed">未确认</button>
-        <span class="sub" id="todayFilterHint"></span>
       </div>
       <table>
-        <thead><tr><th>时间</th><th>提醒</th><th>类型</th><th>状态</th><th>提醒进度</th><th>操作</th></tr></thead>
+        <thead><tr><th>时间</th><th>提醒</th><th>类型</th><th>状态</th><th>通知情况</th><th>操作</th></tr></thead>
         <tbody id="todayRows"><tr><td colspan="6">正在读取今天的安排…</td></tr></tbody>
       </table>
-      <div class="hint">到点会提醒老人；没回应会通知您。您也可以在这里替老人确认。</div>
+      <div class="hint">到点会提醒老人；没回应会通知您。</div>
     </div>
   </div>
 
   <!-- 计划 -->
   <div id="v-plans" class="hide">
     <div class="panel">
-      <h2 id="planFormTitle">添加提醒 <span class="sub">按老人的日常来安排</span></h2>
+      <h2 id="planFormTitle">添加提醒</h2>
       <form class="inline" id="planForm">
         <label>叫什么<input id="pTitle" placeholder="比如：降压药"></label>
         <label>类别
@@ -416,7 +448,7 @@
           <select id="pRule">
             <option value="daily">每天</option>
             <option value="weekly">每周挑几天</option>
-            <option value="interval">隔几天</option>
+            <option value="interval">每隔几天</option>
             <option value="monthly">每月某天</option>
             <option value="course">连着几天（疗程）</option>
             <option value="mealOffset">饭前或饭后</option>
@@ -424,7 +456,7 @@
           </select>
         </label>
         <label id="wrapDate" class="hide">哪天提醒<input id="pDate" type="date" style="width:160px"></label>
-        <label id="wrapTimes">几点提醒（多个时间用逗号隔开）<input id="pTimes" value="08:00" placeholder="比如：08:30"></label>
+        <label id="wrapTimes">提醒时间<input id="pTimes" value="08:00" placeholder="如 08:00, 12:00"></label>
         <label id="wrapWeek" class="hide">星期几
           <select id="pWeek"><option value="1,2,3,4,5">工作日</option><option value="6,7">周末</option>
             <option value="1,2,3,4,5,6,7">每天</option></select>
@@ -434,7 +466,7 @@
           <select id="pAnchor"><option value="breakfast">早餐</option><option value="lunch">午餐</option>
             <option value="dinner">晚餐</option></select>
         </label>
-        <label id="wrapOffset" class="hide">饭前还是饭后（分钟，负数是饭前）<input id="pOffset" value="30" style="width:100px"></label>
+        <label id="wrapOffset" class="hide">饭前/饭后分钟数（饭前填负数）<input id="pOffset" value="30" style="width:100px"></label>
         <label>备注（可不填）<input id="pNote" placeholder="比如：饭后半小时吃"></label>
         <button class="btn" type="submit" id="planSubmit">添加</button>
         <button class="btn line hide" type="button" id="planCancel">取消</button>
@@ -454,7 +486,7 @@
   <!-- 记录 -->
   <div id="v-records" class="hide">
     <div class="panel">
-      <h2>添加记录 <span class="sub">想起什么，随手记一笔</span></h2>
+      <h2>添加记录</h2>
       <form class="inline" id="recForm">
         <label>记点什么
           <select id="rType">
@@ -470,13 +502,13 @@
         <button class="btn" type="submit">记下来</button>
       </form>
       <div class="msg" id="recMsg"></div>
-      <div class="hint">记错了可以改，也可以撤销。每次修改都会留底。</div>
+      <div class="hint">记录修改或撤销后仍会保留历史。</div>
     </div>
 
     <div class="panel">
       <h2>最近 7 天的记录 <span class="sub" id="recCount"></span></h2>
       <table>
-        <thead><tr><th>时间</th><th>类型</th><th>数值</th><th>备注</th><th>记录人</th><th>版本</th><th>操作</th></tr></thead>
+        <thead><tr><th>时间</th><th>类型</th><th>数值</th><th>备注</th><th>记录人</th><th>状态</th><th>操作</th></tr></thead>
         <tbody id="recRows"><tr><td colspan="7">正在读取记录…</td></tr></tbody>
       </table>
     </div>
@@ -490,15 +522,14 @@
         <label>查看哪台设备 <select id="compDev"></select></label>
         <label>看哪天上传的 <select id="compDay"><option value="">最新一份</option></select></label>
         <button class="btn line" id="compReload" type="button">再看一遍</button>
-        <button class="btn line" data-comp-export="md" type="button" title="Markdown 纯文本">导出文字</button>
-        <button class="btn line" data-comp-export="csv" type="button" title="CSV 表格">导出表格</button>
+        <button class="btn line" data-comp-export="md" type="button">导出文字</button>
+        <button class="btn line" data-comp-export="csv" type="button">导出表格</button>
       </div>
       <div class="msg" id="compMsg"></div>
       <div class="moodline" id="compMood"></div>
-      <div class="hint" id="summarySrc">下面这段摘要由手机端生成，云端原样保存、不改写；当天聊了几句，以「聊了些什么」里按天的分组为准。</div>
       <div id="compSummary" class="summarybox"></div>
       <div class="kv" id="compProfile" style="margin-top:10px"></div>
-      <div class="hint">保留 90 天。同一天多次上传以最后一次为准。聊天原文只有家属能看。</div>
+      <div class="hint">聊天记录保留 90 天，仅家属可见。</div>
     </div>
     <div class="panel">
       <h2>聊了些什么 <span class="sub" id="compCount"></span></h2>
@@ -512,7 +543,6 @@
       <h2>近 7 天的完成情况 <span class="sub" id="statsSub"></span></h2>
       <div class="legend"><span><i class="c"></i>已完成</span><span><i class="s"></i>还在等</span><span><i class="m"></i>未确认</span></div>
       <div class="chart" id="chart"></div>
-      <div class="hint" id="caliber"></div>
     </div>
     <div class="panel">
       <h2>这几天的作息 <span class="sub" id="routineSub"></span></h2>
@@ -520,7 +550,7 @@
         <thead><tr><th>日期</th><th>入睡</th><th>起床</th><th>睡了多久</th><th>活动</th><th>喝水</th><th>夜里醒来</th><th>要留意</th></tr></thead>
         <tbody id="routineRows"><tr><td colspan="8">正在读取…</td></tr></tbody>
       </table>
-      <div class="hint">来自老人的睡眠、活动和喝水记录。异常只是提醒，不代表身体一定有问题。</div>
+      <div class="hint">作息异常仅供参考，请结合老人实际情况判断。</div>
     </div>
     <div class="panel">
       <h2>导出</h2>
@@ -529,7 +559,6 @@
         <button class="btn line" data-export="events">导出提醒表</button>
         <button class="btn line" data-export="alarms">导出告警表</button>
       </div>
-      <div class="hint">下载的是表格文件，Excel 可以直接打开。</div>
     </div>
   </div>
 
@@ -539,23 +568,22 @@
       <h2>需要留意的事 <span class="sub" id="alarmCount"></span>
         <button class="btn tiny line" type="button" data-ack-all="1">全部标为已读</button></h2>
       <table>
-        <thead><tr><th>时间</th><th>类型</th><th>程度</th><th>发生了什么</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>时间</th><th>类型</th><th>紧急程度</th><th>发生了什么</th><th>状态</th><th>操作</th></tr></thead>
         <tbody id="alarmRows"><tr><td colspan="6">正在读取…</td></tr></tbody>
       </table>
-      <div class="hint">2 分钟没确认会通知您，5 分钟再提醒一次，15 分钟仍没确认记为未确认。</div>
+      <div class="hint">老人超时没回应、久未活动或按下呼救键时，会在这里留下记录。</div>
     </div>
     <div class="panel">
       <h2>还没确认的提醒 <span class="sub" id="alertSub"></span></h2>
       <table>
-        <thead><tr><th>原定时间</th><th>提醒</th><th>状态</th><th>程度</th><th>迟了多久</th><th>通知时间</th></tr></thead>
+        <thead><tr><th>原定时间</th><th>提醒</th><th>状态</th><th>紧急程度</th><th>迟了多久</th><th>通知时间</th></tr></thead>
         <tbody id="alertRows"><tr><td colspan="6">正在读取…</td></tr></tbody>
       </table>
-      <div class="hint">已经升级或超时、还没确认的提醒。</div>
     </div>
     <div class="panel">
-      <h2>上门情况上报 <span class="sub">社区同事上门后，可以在这里记一笔</span></h2>
+      <h2>上门情况上报</h2>
       <form class="inline" id="webForm">
-        <label>社区令牌<input id="cToken" value="" placeholder="向项目负责人索取" style="width:160px"></label>
+        <label>社区令牌<input id="cToken" value="" placeholder="输入社区令牌" style="width:160px"></label>
         <label>看到了什么<input id="cMsg" value="" placeholder="比如：敲门没人应，邻居说上午看到他出门了" style="width:300px"></label>
         <button class="btn" type="submit">提交上报</button>
       </form>
@@ -566,30 +594,29 @@
   <!-- 连接与数据（原「云端」页） -->
   <div id="v-cloud" class="hide">
     <div class="panel">
-      <h2>服务状态 <span class="sub">版本和提醒的设置</span></h2>
+      <h2>服务状态</h2>
       <div class="kv" id="cloudInfo">正在读取…</div>
     </div>
     <div class="panel">
       <h2>手机同步记录 <span class="sub" id="syncSub"></span></h2>
       <table>
-        <thead><tr><th>时间</th><th>做了什么</th><th>设备</th><th>条数</th><th>进度</th><th>结果</th></tr></thead>
-        <tbody id="syncRows"><tr><td colspan="6">正在读取…</td></tr></tbody>
+        <thead><tr><th>时间</th><th>做了什么</th><th>设备</th><th>条数</th><th>结果</th></tr></thead>
+        <tbody id="syncRows"><tr><td colspan="5">正在读取…</td></tr></tbody>
       </table>
-      <div class="hint">只记设备何时同步、传了多少条，不保存聊天内容。</div>
     </div>
     <div class="panel">
       <h2>已连接的设备 <span class="sub" id="sessionSub"></span></h2>
       <table>
-        <thead><tr><th>设备</th><th>绑定哪位老人</th><th>什么时候连上</th><th>什么时候到期</th><th>现在</th><th>操作</th></tr></thead>
-        <tbody id="sessionRows"><tr><td colspan="6">正在读取…</td></tr></tbody>
+        <thead><tr><th>设备</th><th>什么时候连上</th><th>什么时候到期</th><th>现在</th><th>操作</th></tr></thead>
+        <tbody id="sessionRows"><tr><td colspan="5">正在读取…</td></tr></tbody>
       </table>
       <div class="button-row">
-        <button class="btn line" id="btnRevokeOthers" type="button"><span class="lang zh">下线其它设备</span><span class="lang en">Sign out others</span></button>
+        <button class="btn line" id="btnRevokeOthers" type="button">下线其它设备</button>
       </div>
-      <div class="hint">哪台不用了或手机丢了，可以让它下线。过期和 90 天没续期的会自动清理。</div>
+      <div class="hint">不用或丢失的设备可以在这里下线。</div>
     </div>
     <div class="panel">
-      <h2>连接新设备 <span class="sub">用配对码，不用账号密码</span></h2>
+      <h2>连接新设备</h2>
       <form class="inline" id="pairForm">
         <label>老人配对码<input id="pairCode" value="" placeholder="6 位数字" style="width:120px"></label>
         <label>给这台设备起个名<input id="pairLabel" value="" placeholder="比如：妈妈的手机" style="width:150px"></label>
@@ -597,40 +624,7 @@
         <button class="btn line" type="button" id="btnUnpair">退出登录</button>
       </form>
       <div class="msg" id="pairMsg"></div>
-      <div class="hint">配对码向项目负责人索取。有效期 30 天；换手机后重新配对即可。</div>
-    </div>
-    <div class="panel">
-      <h2>还没发出去的消息 <span class="sub">由系统慢慢转发，一般不用管</span></h2>
-      <details class="more"><summary>技术细节</summary>
-        <div class="kv">
-          <div class="k">主题约定</div><div>home/reminder/{user}/state、home/record/{user}、home/alarm/{user}、home/sensor/presence（上行）、home/sensor/presence/seen（回显，桥不订阅，防回环）</div>
-          <div class="k">本地模式</div><div>写 SQLite <code>outbox</code> 表，<code>bridge.py</code> 拉取后转发 MQTT（零依赖，不装 paho）</div>
-          <div class="k">云模式</div><div>同上；<code>bridge.py</code> 部署到能连 broker 的机器上，<code>--api</code> 指向服务端即可</div>
-        </div>
-      </details>
-      <div style="margin-top:12px">
-        <button class="btn line" id="btnOutbox" type="button">看看还有多少</button>
-        <button class="btn line" id="btnDrain" type="button">记为已发送</button>
-      </div>
-      <div class="msg" id="cloudMsg"></div>
-    </div>
-    <div class="panel">
-      <h2>数据放在哪里 <span class="sub">几条说明，看了心里有底</span></h2>
-      <div class="hint">
-        · 计划先存在老人设备上，联网后同步到这里。<br>
-        · 每台设备凭令牌连接，令牌用配对码换取。<br>
-        · 设备不用或丢了，到「已连接的设备」里下线。<br>
-        · 数据库与同步进度由系统自动维护。
-      </div>
-      <details class="more"><summary>给技术人员看的部分</summary>
-        <div class="hint">
-          1. 数据库：<code>CAREMATE_DB</code> 是 SQLite 文件路径，换路径即可；要换 PostgreSQL 只改 <code>connect()</code> 一个函数；<br>
-          2. 鉴权：固定令牌 + <code>/v1/pair</code> 配对会话，30 天滑动续期、可单条下线、可整体轮换；越权访问回 403；<br>
-          3. 事件出口：<code>publish()</code> 只写 outbox，真实 MQTT 由 <code>bridge.py</code> 拉取后发布（<code>--mqtt-host</code> 指 broker）；<br>
-          4. 社区上报：<code>CAREMATE_WEBHOOK_URL</code> 已实现，<code>notify()</code> 真发 POST、5 秒超时，指向社区后台即可；<br>
-          5. 成本口径（文档 R7-5）：1 核 2G 学生机 50–100 元/月；本机 + Tailscale 演示零成本。
-        </div>
-      </details>
+      <div class="hint">配对码向项目负责人索取，换手机后重新配对即可。</div>
     </div>
   </div>
 </div>
@@ -671,6 +665,7 @@ const STATE = {
 };
 const KIND = { medication: "用药", water: "饮水", activity: "活动", meal: "餐食" };
 // 告警类型的中文名：sos/inactivity 由调度器与手机上报产生，routine 来自作息异常巡检
+const LEVEL_NAME = { 1: "提示", 2: "重要", 3: "紧急" };
 const ALARM_KIND = { sos: "呼救", inactivity: "久未活动", escalated: "升级未确认",
                      missed: "未确认", routine: "作息异常", community: "社区上报" };
 const RULE = { daily: "每天", weekly: "指定星期", interval: "隔 N 天", monthly: "每月某日",
@@ -844,8 +839,6 @@ function renderToday(ov) {
   };
   const occ = todayFilter === "all" ? all : all.filter((o) => o.state === todayFilter);
   $("todaySub").textContent = (ov.date || "") + " · 共 " + all.length + " 条";
-  $("todayFilterHint").textContent = todayFilter === "all" ? "点上面的卡片可以直接看对应的提醒"
-    : "正在看：" + (todayFilter === "confirmed" ? "今天已完成" : "今天未确认") + "的提醒（点「全部」回去）";
   document.querySelectorAll("[data-today-filter]").forEach((b) => {
     const k = b.dataset.todayFilter;
     b.classList.toggle("on", k === todayFilter);
@@ -857,15 +850,15 @@ function renderToday(ov) {
     const future = (o.due_at_local || o.slot) > nowLocal;
     if (!future && o.state !== "confirmed") ops.push('<button class="btn tiny" data-occ="' + o.id + '|confirmed">替老人确认</button>');
     if (!future && o.state !== "confirmed" && o.state !== "missed") ops.push('<button class="btn tiny line" data-occ="' + o.id + '|missed">记为未确认</button>');
-    const lv = o.level >= 2 ? ' <span class="pill bad">L' + o.level + "</span>" : "";
-    const sent = o.notified_local ? '<span class="pill idle">通知 ' + esc(o.notified_local) + "</span>" : "";
+    let sent = o.notified_local ? '<span class="pill idle">通知 ' + esc(o.notified_local) + "</span>" : "";
+    if (o.snooze_count) sent += (sent ? " " : "") + '<span class="pill idle">已延后 ' + esc(o.snooze_count) + " 次</span>";
     const tail = ops.join("") || (o.state === "confirmed" ? '<span class="pill ok">已完成</span>'
       : (future ? '<span class="pill idle">到点会提醒</span>' : "—"));
     return '<tr><td class="c-time">' + esc(o.time_local || o.slot.slice(11)) + '</td><td class="c-plan">' + esc(o.title) +
       (o.dose ? ' <span class="pill idle">' + esc(o.dose) + "</span>" : "") + "</td>" +
-      '<td class="c-kind">' + esc(KIND[o.kind] || o.kind) + '</td><td class="c-state">' + pill(o.state) + lv +
+      '<td class="c-kind">' + esc(KIND[o.kind] || o.kind) + '</td><td class="c-state">' + pill(o.state) +
       (o.plan_deleted ? ' <span class="pill idle">计划已删除</span>' : "") + "</td>" +
-      '<td class="c-prog">' + sent + " " + (o.snooze_count || 0) + " / " + ((o.snooze_count || 0) + (o.snooze_left || 0)) + "</td>" +
+      '<td class="c-prog">' + (sent || "—") + "</td>" +
       '<td class="c-ops">' + tail + "</td></tr>";
   }).join("") : '<tr><td colspan="6">' + (todayFilter === "confirmed" ? "今天还没有已完成的提醒。"
     : todayFilter === "missed" ? "今天没有未确认的提醒。" : "今天还没有要提醒的事。") + "</td></tr>";
@@ -901,26 +894,23 @@ function renderRecords(items) {
   $("recRows").innerHTML = items.length ? items.map((r) =>
     "<tr><td>" + esc(r.occurred_at) + "</td><td>" + esc(RTYPE[r.type] || r.type) + "</td>" +
     "<td>" + esc(r.value == null ? "—" : r.value) + " " + esc(r.unit || "") + "</td>" +
-    "<td>" + esc(r.note || "") + "</td><td>" + esc(r.created_by || "") + "</td>" +
-    "<td>v" + (r.revision || 1) + (r.deleted ? ' <span class="pill bad">已撤销</span>' : "") + "</td>" +
+    "<td>" + esc(r.note || "") + "</td><td>" + esc(r.created_by === "u-elder" ? "老人" : r.created_by === "u-family" ? "家属" : (r.created_by || "")) + "</td>" +
+    "<td>" + (r.deleted ? '<span class="pill bad">已撤销</span>' : "—") + "</td>" +
     '<td><button class="btn tiny line" data-rec-edit="' + r.id + '">修改</button>' +
     '<button class="btn tiny warn" data-rec-del="' + r.id + '">撤销</button></td></tr>'
   ).join("") : '<tr><td colspan="7">最近 7 天还没有记录。</td></tr>';
 }
 
+
 // 函数 renderAlerts：渲染告警列表（含确认）
 async function renderAlerts() {
   try {
-    // 契约里 /alerts 返回数组；要阈值就用 envelope=1，两者都兼容
     const r = await api("/api/v1/alerts?user_id=" + ELDER + "&envelope=1");
     const items = Array.isArray(r) ? r : (r.items || []);
-    const th = (Array.isArray(r) ? null : r.thresholds) ||
-      (items[0] && items[0].thresholds) || { t1: 2, t2: 5, t3: 15 };
-    $("alertSub").textContent = "共 " + items.length + " 条 · 阈值 " +
-      th.t1 + "/" + th.t2 + "/" + th.t3 + " 分钟";
+    $("alertSub").textContent = "共 " + items.length + " 条";
     $("alertRows").innerHTML = items.length ? items.map((o) =>
       "<tr><td>" + esc(o.time_local || (o.due_at_local || "").slice(11)) + "</td><td>" + esc(o.title) + "</td>" +
-      "<td>" + pill(o.state) + "</td><td>L" + esc(o.level) + "</td><td>" + esc(o.late_min) + " 分</td>" +
+      "<td>" + pill(o.state) + "</td><td>" + esc(LEVEL_NAME[o.level] || o.level) + "</td><td>" + esc(o.late_min) + " 分</td>" +
       "<td>" + esc(o.notified_local || "—") + "</td></tr>").join("")
       : '<tr><td colspan="6">现在没有等待确认的提醒。</td></tr>';
   } catch (e) {
@@ -928,12 +918,13 @@ async function renderAlerts() {
   }
 }
 
+
 // 函数 renderAlarms：渲染未处理告警数量与详情
 function renderAlarms(items) {
   $("alarmCount").textContent = items.length ? "共 " + items.length + " 条" : "";
   $("alarmRows").innerHTML = items.length ? items.map((a) =>
     "<tr><td>" + esc(a.created_local || String(a.created_at).replace("T", " ")) + "</td><td>" + esc(ALARM_KIND[a.kind] || a.kind) + "</td>" +
-    "<td>" + esc(a.level) + "</td><td>" + esc(a.message) + "</td>" +
+    "<td>" + esc(LEVEL_NAME[a.level] || a.level) + "</td><td>" + esc(a.message) + "</td>" +
     "<td>" + (a.acked_at ? '<span class="pill idle">已读</span>' : '<span class="pill bad">待处理</span>') + "</td>" +
     (a.acked_at ? "<td>—</td>" : '<td><button class="btn tiny line" data-ack="' + esc(a.id) + '">标为已读</button></td>') + "</tr>"
   ).join("") : '<tr><td colspan="6">目前没有告警。</td></tr>';
@@ -943,7 +934,7 @@ function renderAlarms(items) {
 function drawChart() {
   const s = state.overview && state.overview.stats;
   if (!s || !s.by_day || !s.by_day.length) {
-    $("chart").innerHTML = '<div class="hint" style="margin:auto">近 7 天还没有实例</div>';
+    $("chart").innerHTML = '<div class="hint" style="margin:auto">近 7 天暂无提醒记录</div>';
     return;
   }
   const sig = JSON.stringify(s.by_day);
@@ -954,7 +945,7 @@ function drawChart() {
   $("chart").innerHTML = s.by_day.map((d) =>
     '<div class="bar">' +
     (d.missed ? '<div class="seg m" style="height:' + h(d.missed) + '%" title="未确认 ' + d.missed + '"></div>' : "") +
-    (d.other ? '<div class="seg s" style="height:' + h(d.other) + '%" title="进行中 ' + d.other + '"></div>' : "") +
+    (d.other ? '<div class="seg s" style="height:' + h(d.other) + '%" title="还在等 ' + d.other + '"></div>' : "") +
     (d.confirmed ? '<div class="seg c" style="height:' + h(d.confirmed) + '%" title="已完成 ' + d.confirmed + '"></div>' : "") +
     '<div class="lab">' + d.date.slice(5) + "<br>" + (d.confirmed + d.missed + d.other) + " 条</div></div>"
   ).join("");
@@ -1091,11 +1082,11 @@ async function renderCompanion() {
       ? await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev) + "&day=" + encodeURIComponent(readDay))
       : await api("/v1/companion/snapshot?device_id=" + encodeURIComponent(dev));
 
-    $("compMeta").textContent = (readDay ? readDay + " · " : "") +
-      "最后上传 " + (one.stored_at || "—") + " · " + (one.bytes || 0) + " 字节";
+    const upAt = one.stored_at ? fmtTs(Date.parse(one.stored_at)) : "—";
+    $("compMeta").textContent = (readDay ? readDay + " · " : "") + "更新于 " + upAt;
     const mood = moodOf(one);
-    $("compMood").innerHTML = '情绪标签 <span class="mood ' + mood.cls + '">' + esc(mood.label) +
-      '</span> <span style="color:var(--soft)">（根据陪伴摘要里的话判断）</span>';
+    $("compMood").innerHTML = '心情 <span class="mood ' + mood.cls + '">' + esc(mood.label) + '</span>';
+
     $("compSummary").textContent = one.summary || "（这次没有带摘要）";
 
     const prof = one.profile || {};
@@ -1128,8 +1119,7 @@ async function renderCompanion() {
         const who = d.role === "elder" ? "老人" : "伴伴";
         const cls = d.role === "elder" ? "elder" : "agent";
         // 来源小标：云端模型回的话标「云」，本地模型/缺省不标（避免满屏都是标记）
-        const tag = d.source === "cloud" ? '<span class="src">云</span>' : "";
-        return '<div class="bub ' + cls + '"><div class="who">' + esc(who) + tag + "</div><div>" +
+        return '<div class="bub ' + cls + '"><div class="who">' + esc(who) + "</div><div>" +
           esc(d.text) + '</div><div class="ts">' + esc(fmtClock(d.ts)) + "</div></div>";
       }).join("");
       return head + sum + bubs;
@@ -1148,37 +1138,21 @@ function renderStats(s) {
   if (ring) ring.style.setProperty("--p", pct == null ? 0 : pct);
   if (s.streak_days == null) $("kStreak").textContent = "—"; else animateNum($("kStreak"), s.streak_days, " 天");
   if (s.alarms == null) $("kAlarm").textContent = "—"; else animateNum($("kAlarm"), s.alarms);
-  $("statsSub").textContent = "完成 " + s.confirmed + " / 未确认 " + s.missed + " / 进行中 " + s.pending;
-  const c = s.caliber || {};
-  $("caliber").innerHTML =
-    "<b>数字是怎么算的</b><br>" +
-    "· 统计周期：" + esc(c.period || "") + "<br>" +
-    "· 完成率：" + esc(c.completion || "") + "<br>" +
-    "· 漏记处理：" + esc(c.missing || "") + "<br>" +
-    "· 超时口径：" + esc(c.expired || "");
+  $("statsSub").textContent = "已完成 " + s.confirmed + " · 未确认 " + s.missed + " · 还在等 " + s.pending;
   drawChart();
 }
+
 
 // 函数 renderCloud：渲染云端信息：模式、时区、调度器、outbox
 async function renderCloud() {
   try {
     const v = await api("/api/v1/version");
-    const th = v.thresholds || {};
-    $("cloudInfo").innerHTML =
-      '<div class="k">版本</div><div>v' + v.version + "（API " + v.api + "）</div>" +
-      '<div class="k">运行模式</div><div>' + v.mode + "</div>" +
-      '<div class="k">数据模型</div><div>' + (v.model || []).join(" → ") + "</div>" +
-      '<div class="k">实例状态</div><div>' + (v.states || []).join(" / ") + "</div>" +
-      '<div class="k">升级阈值</div><div>' + (th.t1 || 2) + " / " + (th.t2 || 5) + " / " + (th.t3 || 15) +
-        " 分钟（稍后上限 " + (th.snooze_max || 3) + " 次）</div>" +
-      '<div class="k">补建口径</div><div>计划建得比到点还晚 ' + Math.max((th.t3 || 15) * 2, 30) +
-        ' 分钟以上的档位，只记「未确认」，不通知、不升级、不告警（家属不会被一屏红条刷到）</div>' +
-      '<div class="k">MQTT</div><div>' + (v.cloud.mqtt ? "已配置" : "未配置（消息写在 outbox，由 bridge.py 转发）") + "</div>" +
-      '<div class="k">Webhook</div><div>' + (v.cloud.webhook || "未配置") + "</div>";
+    $("cloudInfo").innerHTML = '<div class="k">版本</div><div>v' + esc(v.version) + "</div>";
   } catch (e) {
     $("cloudInfo").textContent = "读取失败：" + e.message;
   }
 }
+
 
 // 函数 renderRoutine：作息卡片（近 7 天），按需加载——没点「统计」不发请求
 async function renderRoutine() {
@@ -1218,31 +1192,31 @@ async function renderCloudOps() {
     $("syncSub").textContent = items.length ? "最近 " + items.length + " 条" : "";
     $("syncRows").innerHTML = items.map((i) =>
       "<tr><td>" + esc(i.at_local || "") + "</td><td>" + esc(SYNC_NAME[i.path] || i.path || "") + "</td><td>" +
-      esc(i.device || "") + "</td><td>" + (i.count || 0) + "</td><td>" + esc(i.cursor || "-") +
-      "</td><td>" + ((i.status >= 200 && i.status < 300) ? '<span class="pill ok">' + esc(i.status) + "</span>"
-        : '<span class="pill bad">' + esc(i.status || "—") + "</span>") + "</td></tr>").join("") ||
-      '<tr><td colspan="6">还没有设备同步过。手机端联网同步后，这里会出现记录。</td></tr>';
+      esc(i.device || "") + "</td><td>" + (i.count || 0) + "</td><td>" +
+      ((i.status >= 200 && i.status < 300) ? '<span class="pill ok">成功</span>'
+        : '<span class="pill bad">失败</span>') + "</td></tr>").join("") ||
+      '<tr><td colspan="5">还没有设备同步过。手机端联网同步后，这里会出现记录。</td></tr>';
   } catch (e) {
-    $("syncRows").innerHTML = '<tr><td colspan="6">读取失败：' + esc(e.message) + "</td></tr>";
+    $("syncRows").innerHTML = '<tr><td colspan="5">读取失败：' + esc(e.message) + "</td></tr>";
   }
   try {
     const s = await api("/api/v1/sessions");
     const rows = s.items || [];
     $("sessionSub").textContent = rows.length ? "共 " + rows.length + " 台" : "";
     $("sessionRows").innerHTML = rows.map((i) =>
-      "<tr><td>" + esc(i.label || "未命名") + " · " + esc(i.token || "") + "</td><td>" +
-      esc(i.elder_id || "") + "</td><td>" + esc(i.created_local || "") + "</td><td>" +
+      "<tr><td>" + esc(i.label || "未命名") + "</td><td>" + esc(i.created_local || "") + "</td><td>" +
       esc(i.expires_local || "") + "</td><td>" +
       (i.current ? "当前这台" : i.expired ? "已过期" : "有效") + "</td><td>" +
       // 单台下线：只发 sid（令牌的 sha1 前 12 位），页面永远拿不到完整令牌
       (i.current ? '<span class="pill idle">在用</span>'
         : '<button class="btn tiny line" data-sid="' + esc(i.sid || "") + '">下线</button>') +
       "</td></tr>").join("") ||
-      '<tr><td colspan="6">还没有设备连接过。手机或平板用配对码连上后，会出现在这里。</td></tr>';
+      '<tr><td colspan="5">还没有设备连接过。手机或平板用配对码连上后，会出现在这里。</td></tr>';
   } catch (e) {
-    $("sessionRows").innerHTML = '<tr><td colspan="6">读取失败：' + esc(e.message) + "</td></tr>";
+    $("sessionRows").innerHTML = '<tr><td colspan="5">读取失败：' + esc(e.message) + "</td></tr>";
   }
 }
+
 
 /* ---------------- 加载 ---------------- */
 // 函数 clearAll：把四张表和统计数字清空
@@ -1263,10 +1237,9 @@ function clearAll() {
    "compMeta", "compCount", "compSummary", "syncSub", "sessionSub"].forEach((id) => { $(id).textContent = ""; });
   $("cloudInfo").textContent = "—";
   $("compDev").innerHTML = "";
-  $("compDay").innerHTML = '<option value="">最新</option>';
+  $("compDay").innerHTML = '<option value="">最新一份</option>';
   compDevice = "";
   compDay = "";
-  $("caliber").innerHTML = "";
   $("chart").innerHTML = "";
   delete $("chart").dataset.sig;
   $("role").textContent = "未填令牌";
@@ -1279,7 +1252,7 @@ async function refresh() {
   // 没令牌就不发请求：旧版默认的演示令牌在轮换后已失效，直接打接口只会得到 401
   if (!tok()) {
     clearAll();
-    msg($("tokHint"), "还没填令牌。在上面的「令牌」框里粘贴家属令牌，然后点「刷新」，填一次会自动记住。", "bad");
+    msg($("tokHint"), "请先在右上角填入家属令牌，再点「刷新」。", "bad");
     return;
   }
   // 5 秒定时器和「操作后立即刷新」会并发：后发出的请求先返回时，旧响应不能把新状态覆盖回去
@@ -1310,7 +1283,7 @@ async function refresh() {
     if (mine !== refreshSeq) return;
     if (/令牌/.test(e.message)) {
       clearAll();
-      msg($("tokHint"), "令牌不对或者已经过期了，请重新填写家属令牌，再点「刷新」。", "bad");
+      msg($("tokHint"), "令牌无效或已过期，请重新填写家属令牌后再刷新。", "bad");
     } else {
       msg($("tokHint"), "读取失败：" + e.message, "bad");
     }
@@ -1385,7 +1358,7 @@ $("pRule").onchange = () => {
   $("wrapAnchor").classList.toggle("hide", k !== "mealOffset");
   $("wrapDate").classList.toggle("hide", k !== "once");
   $("wrapOffset").classList.toggle("hide", k !== "mealOffset");
-  $("pN").placeholder = k === "monthly" ? "几号" : (k === "course" ? "天数" : "N");
+  $("pN").placeholder = k === "monthly" ? "几号" : "天数";
 };
 
 // ---------------- 修改计划：读进表单，保存时走 PUT
@@ -1420,7 +1393,7 @@ function startEditPlan(id) {
 
 function resetPlanForm() {
   editingPlanId = null;
-  $("planFormTitle").innerHTML = '添加提醒 <span class="sub">7 种重复规则</span>';
+  $("planFormTitle").textContent = "添加提醒";
   $("planSubmit").textContent = "添加";
   $("planCancel").classList.add("hide");
 }
@@ -1482,7 +1455,7 @@ $("webForm").onsubmit = async (ev) => {
   ev.preventDefault();
   const cTok = $("cToken").value.trim();
   if (!cTok) {
-    msg($("webMsg"), "先填社区令牌（由项目负责人提供，与家属令牌不是同一个）", "bad");
+    msg($("webMsg"), "请先填写社区令牌", "bad");
     $("cToken").focus();
     return;
   }
@@ -1496,21 +1469,6 @@ $("webForm").onsubmit = async (ev) => {
   } catch (e) {
     msg($("webMsg"), "上报失败：" + e.message, "bad");
   }
-};
-
-$("btnOutbox").onclick = async () => {
-  try {
-    const r = await api("/api/v1/outbox");
-    msg($("cloudMsg"), r.items.length ? "还有 " + r.items.length + " 条消息没发出去。"
-      : "现在没有积压的消息。", "ok");
-  } catch (e) { msg($("cloudMsg"), e.message, "bad"); }
-};
-
-$("btnDrain").onclick = async () => {
-  try {
-    const r = await api("/api/v1/outbox/drain", { method: "POST", body: "{}" });
-    msg($("cloudMsg"), "已把 " + r.delivered + " 条消息记为已发送。", "ok");
-  } catch (e) { msg($("cloudMsg"), e.message, "bad"); }
 };
 
 document.querySelectorAll("button[data-export]").forEach((b) => {
@@ -1544,7 +1502,7 @@ $("pairForm").onsubmit = async (ev) => {
   // 配码由服务端 .env 决定，页面不再预填；没填就直接提示，不发一个空码请求
   const code = $("pairCode").value.trim();
   if (!code) {
-    msg($("pairMsg"), "先填老人配对码（由项目负责人提供，写在服务端 server/.env）", "bad");
+    msg($("pairMsg"), "请填写 6 位配对码", "bad");
     $("pairCode").focus();
     return;
   }
@@ -1570,7 +1528,7 @@ $("btnUnpair").onclick = () => {
   localStorage.removeItem("caremate.dash.token");
   $("token").value = "";
   clearAll();   // 旧数据必须一起清掉，否则页面上还挂着上一位老人的计划和记录
-  msg($("pairMsg"), "已清除本机令牌，服务端的这次连接记录 30 天后自动清理。", "ok");
+  msg($("pairMsg"), "已退出当前设备", "ok");
 };
 
 $("btnReload").onclick = refresh;
@@ -1704,6 +1662,93 @@ if (new URLSearchParams(location.search).get("demo") === "sos") {
   const wd = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
   $("helloDate").textContent = (d.getMonth() + 1) + "月" + d.getDate() + "日 " + wd + " · 一起看看老人的今天";
 })();
+
+
+/* ---------- 下拉框自绘：用同一套暖纸/墨绿风格，原生 select 保留负责取值与 onchange ---------- */
+function enhanceSelects() {
+  const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const tick = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const closeAll = (except) => {
+    document.querySelectorAll(".cs.open").forEach((w) => {
+      if (w === except) return;
+      w.classList.remove("open");
+      const b = w.querySelector(".cs-btn"); if (b) b.setAttribute("aria-expanded", "false");
+    });
+  };
+  document.querySelectorAll("select").forEach((sel) => {
+    if (sel._cs) return;
+    const wrap = document.createElement("span"); wrap.className = "cs";
+    sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "cs-btn";
+    btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<span class="cs-lbl"></span>' + chev;
+    const menu = document.createElement("div"); menu.className = "cs-menu"; menu.setAttribute("role", "listbox");
+    wrap.appendChild(btn); wrap.appendChild(menu);
+    const label = btn.querySelector(".cs-lbl");
+    const sync = () => {
+      const o = sel.options[sel.selectedIndex];
+      label.textContent = o ? o.textContent : "";
+      btn.disabled = !!sel.disabled;
+    };
+    const buildMenu = () => {
+      menu.innerHTML = Array.from(sel.options).map((o, i) =>
+        '<button type="button" class="cs-opt' + (i === sel.selectedIndex ? " on" : "") + '" role="option" aria-selected="' +
+        (i === sel.selectedIndex) + '" data-i="' + i + '"><span>' + esc(o.textContent) + "</span>" + tick + "</button>").join("");
+    };
+    const setOpen = (on) => {
+      if (on) closeAll(wrap);
+      wrap.classList.toggle("open", on);
+      btn.setAttribute("aria-expanded", on ? "true" : "false");
+      if (on) {
+        buildMenu();
+        const br = btn.getBoundingClientRect(), mr = menu.getBoundingClientRect();
+        menu.classList.toggle("right", br.left + mr.width > window.innerWidth - 10);
+        menu.classList.toggle("up", br.bottom + mr.height > window.innerHeight - 10 && br.top > mr.height + 10);
+      }
+    };
+    sel.addEventListener("change", sync);
+    new MutationObserver(() => { sync(); if (wrap.classList.contains("open")) buildMenu(); }).observe(sel, { childList: true });
+    btn.addEventListener("click", (ev) => { ev.preventDefault(); setOpen(!wrap.classList.contains("open")); });
+    btn.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault(); setOpen(true);
+        const cur = menu.querySelector(".cs-opt.on") || menu.querySelector(".cs-opt");
+        if (cur) cur.focus();
+      }
+    });
+    menu.addEventListener("click", (ev) => {
+      const b = ev.target.closest(".cs-opt"); if (!b) return;
+      ev.preventDefault(); ev.stopPropagation();
+      sel.selectedIndex = Number(b.dataset.i);
+      sync(); setOpen(false);
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    menu.addEventListener("keydown", (ev) => {
+      const opts = Array.from(menu.querySelectorAll(".cs-opt"));
+      const idx = opts.indexOf(document.activeElement);
+      if (ev.key === "ArrowDown") { ev.preventDefault(); (opts[idx + 1] || opts[0]).focus(); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); (opts[idx - 1] || opts[opts.length - 1]).focus(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); setOpen(false); btn.focus(); }
+    });
+    const lbl = wrap.parentElement && wrap.parentElement.tagName === "LABEL" ? wrap.parentElement : null;
+    if (lbl) lbl.addEventListener("click", (ev) => { if (!ev.target.closest(".cs")) { ev.preventDefault(); btn.focus(); } });
+    sel._cs = { wrap: wrap, btn: btn, menu: menu, sync: sync, setOpen: setOpen };
+    sync();
+  });
+  // 程序里直接改 select.value 时，可见按钮上的字也要跟着变
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  if (desc && desc.set && !HTMLSelectElement.prototype._csHooked) {
+    Object.defineProperty(HTMLSelectElement.prototype, "value", {
+      configurable: true, enumerable: desc.enumerable,
+      get: desc.get,
+      set: function (v) { desc.set.call(this, v); if (this._cs) this._cs.sync(); }
+    });
+    HTMLSelectElement.prototype._csHooked = true;
+  }
+  document.addEventListener("click", (ev) => { if (!ev.target.closest(".cs")) closeAll(null); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeAll(null); });
+}
+enhanceSelects();
 
 switchTab((location.hash || "").slice(1) || "today");
 refresh();
