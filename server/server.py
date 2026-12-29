@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.46.0"          # 2026-12-29 家属看板：文案清理 + 下拉框统一为暖纸墨绿自绘样式
+VERSION = "1.46.1"          # 2026-12-29 陪伴页：摘要里的「今天聊了 N 句」按当天对话条数改写显示
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -90,6 +90,7 @@ PATCHES = [
     "2026-12-29 companion-summary-source",
     "2026-12-29 dashboard-copy-cleanup",
     "2026-12-29 dashboard-select-skin",
+    "2026-12-29 companion-summary-count-display",
 ]
 
 
