@@ -16,6 +16,8 @@
 3. **目录也能提交**：`git status` 里的 `?? dir/` 会被展开成目录下的每个文件
    ——之前就是因为只处理 `isfile`，`qt/net/` 四个文件漏提交，远端仓库缺文件。
 4. **推送重试三次**：网络抖动时不至于半途而废。
+5. **工作区干净但有未推提交时照样补推**：上一次提交成功但推送失败（代理没开/超时）后，
+   重跑本命令不会再只打印「没有改动」就退出，而是把没推的提交推上去。
 """
 
 import argparse
@@ -103,7 +105,32 @@ def main():
     files = changed_paths()
     if not files:
         print("没有改动，工作区是干净的。")
-        return 0
+        # 工作区干净不等于远端是最新的：上一次可能已经提交成功、但推送失败（代理没开/超时）。
+        # 只要本分支还有没推上去的提交，就接着走推送；真的没有未推提交才提示已最新。
+        upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        ahead = git("rev-list", "--count", "@{u}..HEAD")
+        try:
+            n_ahead = int(ahead.stdout.strip() or "0")
+        except ValueError:
+            n_ahead = 0
+        if upstream.returncode != 0 or n_ahead <= 0:
+            print("远端已是最新，无需推送。")
+            return 0
+        up_name = upstream.stdout.strip()
+        if args.dry_run:
+            print("[dry-run] 本地有 %d 个提交未推到 %s（不推送）。" % (n_ahead, up_name))
+            return 0
+        print("本地有 %d 个提交未推到 %s，继续推送（不重新验证、不重复提交）。" % (n_ahead, up_name))
+        from push_helper import push as smart_push
+        ok, message = smart_push(args.branch, ROOT)
+        print(message)
+        if ok:
+            head = git("rev-parse", "--short", "HEAD").stdout.strip()
+            print("HEAD=%s；CI 会自动跑同一条验证命令：" % head)
+            print("  https://github.com/timchen-beep/caremate/actions")
+            return 0
+        print("仍然没有推上去（工作区是干净的，重跑本命令会继续推送）。")
+        return 1
     print("待提交 %d 个文件：" % len(files))
     for rel in files:
         print("  - %s（%s）" % (rel, describe(rel)))
