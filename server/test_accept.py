@@ -14,6 +14,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -181,40 +182,61 @@ def test_forbidden():
 
 # ---------------------------------------------------------------- 5) 调度与升级
 def test_scheduler():
-    # 零点后的头 16 分钟里，「N 分钟前的 HH:MM」会绕回前一天（00:08 减 6 分钟 = 23:57），
-    # 按今天看那个时刻还没到，实例必然是 pending —— 不是调度器坏了，是今天还凑不出
-    # 「16 分钟前」的钟点。这段窗口里跳过这一项并说明原因，其余时间照常全量验收。
-    _now = now_local()
-    if _now.hour == 0 and _now.minute < 16:
-        RESULTS.append(("30 s 调度产生升级", "跳过：零点后 %d 分钟，今天还凑不齐 1/6/16 分钟前的档位" % _now.minute, True))
-        return True
-    p_notified, _ = plan_at(1, "调度测试-通知")
-    p_escalated, _ = plan_at(6, "调度测试-升级")
-    p_missed, _ = plan_at(16, "调度测试-未确认")
-    call("/api/v1/overview?user_id=u-elder&days=1", FAM)   # 物化
-    time.sleep(0.2)
-    tick = call("/api/v1/dev/scheduler/tick", FAM, {})
-
-    occ = call("/api/v1/occurrences?user_id=u-elder", FAM)
-    by_plan = {o["plan_id"]: o for o in occ}
-    got = {
-        "notified": by_plan.get(p_notified, {}).get("state"),
-        "escalated": by_plan.get(p_escalated, {}).get("state"),
-        "missed": by_plan.get(p_missed, {}).get("state"),
-    }
-    alarms = items_of(call("/api/v1/alarms?user_id=u-elder", FAM))
-    hits = [a for a in alarms if by_plan.get(p_missed, {}).get("id") == a["occurrence"]]
-    # th2 档（5 分钟）应再发一条 level 3 告警：6 分钟那条实例应有 level 2 与 level 3 各一条
-    esc_id = by_plan.get(p_escalated, {}).get("id")
-    esc_alarms = [a for a in alarms if a.get("occurrence") == esc_id]
-    levels = sorted({int(a.get("level") or 0) for a in esc_alarms})
+    # 升级链验收不跟真实钟点较劲：开一个子进程、一个独立临时库，先把 server.utc_now 钉在
+    # 「今天本地 12:00」，再按真实业务流程 save_plan → ensure_occurrences → scheduler_tick
+    # (now=固定时刻)。三条计划分别定在 11:59 / 11:54 / 11:44（迟到 1 / 6 / 16 分钟）：
+    # 1 分钟 → notified；6 分钟 → escalated（告警 level 2 与 3 各一条，但还不到 missed）；
+    # 16 分钟 → 先 notified 再 missed（迟到未到 30 分钟补建门槛，走正常升级链并告警）。
+    # 以前的写法用「现在减 N 分钟」的 HH:MM 建计划，零点后会绕回前一天 → 必然 pending。
+    code = (
+        "import json, server\n"
+        "from datetime import datetime, timedelta, timezone\n"
+        "fl = datetime.now(server.tzinfo()).replace(hour=12, minute=0, second=0, microsecond=0)\n"
+        "fx = fl.astimezone(timezone.utc)\n"
+        "server.utc_now = lambda: fx\n"
+        "server.init_db()\n"
+        "pids, times = {}, {}\n"
+        "for m, name in ((1, 'notified'), (6, 'escalated'), (16, 'missed')):\n"
+        "    t = (fl - timedelta(minutes=m)).strftime('%H:%M')\n"
+        "    r = server.save_plan('u-elder', {'user_id': 'u-elder', 'title': '调度测试-' + name, "
+        "'kind': 'medication', 'times': [t], 'dose': '1 片', 'rule': {'kind': 'daily'}})\n"
+        "    pids[name] = r['id']; times[name] = t\n"
+        "with server.connect() as conn:\n"
+        "    server.ensure_occurrences('u-elder', fl.date(), fl.date(), conn)\n"
+        "tick = server.scheduler_tick(now=fx)\n"
+        "day = fl.strftime('%Y-%m-%d')\n"
+        "with server.connect() as conn:\n"
+        "    ids, states = {}, {}\n"
+        "    for name, pid in pids.items():\n"
+        "        o = conn.execute('SELECT id, state FROM occurrences WHERE plan_id=? AND slot_local=?', "
+        "(pid, day + ' ' + times[name])).fetchone()\n"
+        "        ids[name] = o['id'] if o else None; states[name] = o['state'] if o else None\n"
+        "    alarms = [dict(a) for a in conn.execute(\"SELECT * FROM alarms WHERE user_id='u-elder'\")]\n"
+        "levels = sorted({int(a.get('level') or 0) for a in alarms if a.get('occurrence') == ids.get('escalated')})\n"
+        "hits = sum(1 for a in alarms if a.get('occurrence') == ids.get('missed'))\n"
+        "print(json.dumps({'states': states, 'levels': levels, 'hits': hits, 'tick': tick}, ensure_ascii=False))\n"
+    )
+    d = tempfile.mkdtemp(prefix="caremate_clock_")
+    env = dict(os.environ, CAREMATE_DB=os.path.join(d, "clock.db"), CAREMATE_SKIP_ENV="1",
+               CAREMATE_TZ="Asia/Shanghai", PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, "-c", code], cwd=BASE, env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=90)
+    shutil.rmtree(d, ignore_errors=True)
+    try:
+        res = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except Exception:
+        res = {}
+    got = res.get("states") or {}
+    levels = res.get("levels") or []
+    hits = res.get("hits") or 0
+    tick = res.get("tick") or {}
     th2_ok = levels == [2, 3]
-
-    ok = (got["notified"] == "notified" and got["escalated"] == "escalated"
-          and got["missed"] == "missed" and len(hits) >= 1 and th2_ok)
-    RESULTS.append(("30 s 调度产生升级", "1 分钟→%s、6 分钟→%s（告警 level %s）、16 分钟→%s，missed 告警 %d 条"
-                    % (got["notified"], got["escalated"], levels, got["missed"], len(hits)), ok))
-    RESULTS.append(("tick 扫描统计", json.dumps(tick, ensure_ascii=False), True))
+    ok = (r.returncode == 0 and got.get("notified") == "notified" and got.get("escalated") == "escalated"
+          and got.get("missed") == "missed" and hits >= 1 and th2_ok)
+    RESULTS.append(("30 s 调度产生升级", "固定时钟 12:00：1 分钟→%s、6 分钟→%s（告警 level %s）、16 分钟→%s，missed 告警 %d 条%s"
+                    % (got.get("notified"), got.get("escalated"), levels, got.get("missed"), hits,
+                       ("；stderr：" + r.stderr.strip()[-200:]) if r.returncode else ""), ok))
+    RESULTS.append(("tick 扫描统计", json.dumps(tick, ensure_ascii=False), bool(tick)))
     return ok
 
 
