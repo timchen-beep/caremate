@@ -1040,6 +1040,38 @@ function groupByDay(ds) {
 // 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上；同一天最新的一轮在上，轮内老人的话从早到晚，伴伴的回复跟在下面）
 let compDevice = "";
 let compDay = "";
+// 函数 fixSummary：手机端摘要里的「今天聊了 N 句」若与这份快照当天的实际对话条数不符，
+// 就按 dialogs 重新算一遍再显示（116 句其实是 5 天累计，12-27 当天只有 48 句）。只改显示，不改库里的原文。
+function fixSummary(summary, ds, one) {
+  const text = String(summary || "").trim();
+  if (!text) return "";
+  const m = text.match(/今天聊了\s*(\d+)\s*句/);
+  if (!m) return text;
+  const days = groupByDay(ds);
+  const total = ds.length;
+  const said = Number(m[1]);
+  let day = "";
+  if (one.snapshot_at) {
+    const full = fmtTs(one.snapshot_at);
+    if (full !== "—") day = full.slice(0, 10);
+  }
+  if (!day && days.length) day = days[0].day;
+  const hit = days.find((g) => g.day === day);
+  const dayCount = hit ? hit.items.length : 0;
+  if (said === dayCount) return text;   // 说的就是当天句数，原样保留
+  const dayLabel = day ? fmtDay(day).replace(/\s.*$/, "") : "";
+  let repl;
+  if (total && said === total) {
+    repl = "这份记录一共聊了 " + total + " 句" +
+      (dayLabel ? "，" + dayLabel + (dayCount ? "当天 " + dayCount + " 句" : "当天没有对话") : "");
+  } else if (dayLabel) {
+    repl = dayLabel + "当天聊了 " + dayCount + " 句";
+  } else {
+    repl = "这份记录一共聊了 " + total + " 句";
+  }
+  return text.replace(m[0], repl);
+}
+
 async function renderCompanion() {
   if (!tok()) return;
   try {
@@ -1087,8 +1119,6 @@ async function renderCompanion() {
     const mood = moodOf(one);
     $("compMood").innerHTML = '心情 <span class="mood ' + mood.cls + '">' + esc(mood.label) + '</span>';
 
-    $("compSummary").textContent = one.summary || "（这次没有带摘要）";
-
     const prof = one.profile || {};
     const PROF_LABEL = { name: "姓名", call: "称呼", age: "年龄", mood: "情绪", likes: "喜好", notes: "备注",
                          tags: "标签", phone: "电话", address: "住址", gender: "性别",
@@ -1110,6 +1140,7 @@ async function renderCompanion() {
     const days = groupByDay(ds);
     $("compCount").textContent = ds.length
       ? "共 " + ds.length + " 句 · " + days.length + " 天" : "";
+    $("compSummary").textContent = fixSummary(one.summary, ds, one) || "（这次没有带摘要）";
     $("compDays").innerHTML = days.length ? days.map((g, gi) => {
       const head = '<div class="dayhead">' + esc(fmtDay(g.day)) +
         '<span class="sub">' + g.items.length + " 句</span></div>";
