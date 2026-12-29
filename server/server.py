@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.45.3"          # 2026-12-29 publish/sync_branches：工作区干净但有未推提交时补推
+VERSION = "1.45.4"          # 2026-12-29 看板陪伴档案：补照护人字段中文名、不展示 0 岁与未知英文键
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -86,6 +86,7 @@ PATCHES = [
     "2026-12-29 midnight-test-wrap-fix",
     "2026-12-29 deterministic-clock-tests",
     "2026-12-29 publish-push-ahead",
+    "2026-12-29 companion-profile-labels",
 ]
 
 
