@@ -1040,36 +1040,18 @@ function groupByDay(ds) {
 // 布局按 CL2 W1 原型：当天摘要置顶 → 情绪标签 → 按日期分组的对话气泡（新的一天在上；同一天最新的一轮在上，轮内老人的话从早到晚，伴伴的回复跟在下面）
 let compDevice = "";
 let compDay = "";
-// 函数 fixSummary：手机端摘要里的「今天聊了 N 句」若与这份快照当天的实际对话条数不符，
-// 就按 dialogs 重新算一遍再显示（116 句其实是 5 天累计，12-27 当天只有 48 句）。只改显示，不改库里的原文。
+// 函数 fixSummary：顶部摘要先说清「最近一次聊天是哪天、当天聊了多少句」。
+// 手机端摘要把多天累计写成「今天聊了 116 句」时，把这句错的开头去掉，只留后面的话；原文和接口都不动。
 function fixSummary(summary, ds, one) {
   const text = String(summary || "").trim();
-  if (!text) return "";
-  const m = text.match(/今天聊了\s*(\d+)\s*句/);
-  if (!m) return text;
   const days = groupByDay(ds);
-  const total = ds.length;
-  const said = Number(m[1]);
-  let day = "";
-  if (one.snapshot_at) {
-    const full = fmtTs(one.snapshot_at);
-    if (full !== "—") day = full.slice(0, 10);
-  }
-  if (!day && days.length) day = days[0].day;
-  const hit = days.find((g) => g.day === day);
-  const dayCount = hit ? hit.items.length : 0;
-  if (said === dayCount) return text;   // 说的就是当天句数，原样保留
-  const dayLabel = day ? fmtDay(day).replace(/\s.*$/, "") : "";
-  let repl;
-  if (total && said === total) {
-    repl = "这份记录一共聊了 " + total + " 句" +
-      (dayLabel ? "，" + dayLabel + (dayCount ? "当天 " + dayCount + " 句" : "当天没有对话") : "");
-  } else if (dayLabel) {
-    repl = dayLabel + "当天聊了 " + dayCount + " 句";
-  } else {
-    repl = "这份记录一共聊了 " + total + " 句";
-  }
-  return text.replace(m[0], repl);
+  if (!days.length) return text;
+  const latest = days[0];                      // 按本地日期分组，新的在前
+  const n = latest.items.length;
+  const lead = "最近一次聊天是 " + fmtDay(latest.day) + "，当天聊了 " + n + " 句。";
+  const m = text.match(/^今天聊了\s*(\d+)\s*句[。．.！!]?\s*/);
+  if (m) return lead + text.slice(m[0].length);   // 日期和句数以实际对话记录为准，去掉手机端的「今天聊了 N 句」
+  return lead + text;                             // 没有这句就补在开头（如「今天聊了三次…」保持原话）
 }
 
 async function renderCompanion() {
