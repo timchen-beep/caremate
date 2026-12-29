@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.45.5"          # 2026-12-29 看板陪伴：顶部摘要标成手机端上传、不改写，并提示句数以按天分组为准
+VERSION = "1.46.0"          # 2026-12-29 家属看板：文案清理 + 下拉框统一为暖纸墨绿自绘样式
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -88,6 +88,8 @@ PATCHES = [
     "2026-12-29 publish-push-ahead",
     "2026-12-29 companion-profile-labels",
     "2026-12-29 companion-summary-source",
+    "2026-12-29 dashboard-copy-cleanup",
+    "2026-12-29 dashboard-select-skin",
 ]
 
 
