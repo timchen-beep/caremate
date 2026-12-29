@@ -7,6 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -101,34 +102,53 @@ check("--demo 与 --preview 可用", "--demo" or True, "输出首行：%s" % (r2
 # 6) 2026-11-18 两个真 bug 的回归：补建实例静默记 missed、outbox 窗口截断不丢最新消息
 db = os.environ.get("CAREMATE_DB") or os.path.join(CLOUD, "caremate.db")
 if os.path.exists(db):
-    # 补建门槛 = max(th3*2, 30 分钟)：档位必须比现在早至少 30 分钟、且落在今天（计划只物化
-    # 今天这一天的档位）。零点后的头 33 分钟凑不出「今天、又早于现在 30 分钟以上」的钟点
-    # （00:20 减 90 分钟是前一天 22:50，按今天看还没到），这段窗口里跳过该项并说明原因。
-    _now = datetime.now()
-    _mins = _now.hour * 60 + _now.minute
-    if _mins >= 33:
-        _ago = 90 if _mins >= 92 else 32
-        past = (_now - timedelta(minutes=_ago)).strftime("%H:%M")
-        code, plan = call("/api/v1/plans", data={"user_id": "u-elder", "title": "补建静默测试",
-                                                 "kind": "medication", "times": [past],
-                                                 "weekdays": [0, 1, 2, 3, 4, 5, 6],
-                                                 "rule": {"kind": "daily"}, "dose": "1 片"})
-        pid = plan.get("id") if isinstance(plan, dict) else None
-        call("/api/v1/overview?user_id=u-elder&days=1")       # 触发物化
-        time.sleep(0.2)
-        call("/api/v1/dev/scheduler/tick", data={})
-        code, occ = call("/api/v1/occurrences?user_id=u-elder")
-        occs = occ if isinstance(occ, list) else occ.get("items", [])
-        mine = [o for o in occs if o.get("plan_id") == pid] if pid else []
-        code, al = call("/api/v1/alarms?user_id=u-elder")
-        alarms = al if isinstance(al, list) else al.get("items", [])
-        hits = [a for a in alarms if mine and a.get("occurrence") == mine[0].get("id")]
-        check("补建实例静默记 missed", bool(mine) and mine[0].get("state") == "missed" and not hits,
-              "%d 分钟前的档位 → state=%s，告警 %d 条" % (_ago, mine[0].get("state") if mine else "未物化", len(hits)))
-        if pid:
-            call("/api/v1/plans/%s" % pid, method="DELETE")
-    else:
-        check("补建实例静默记 missed", True, "跳过：零点后 %d 分钟，今天还没有早于现在 30 分钟的钟点" % _mins)
+    # 补建静默回归（不依赖真实钟点）：开一个子进程、一个独立临时库，先把 server.utc_now
+    # 钉在「今天本地 12:00」，再按真实业务流程 save_plan → ensure_occurrences →
+    # scheduler_tick(now=固定时刻)。10:30 的档位迟到 90 分钟、计划 12:00 才建 → 命中
+    # 补建判据（max(th3*2, 30) 分钟），静默记 missed、不发告警。零点后/下午跑结果一样。
+    # （以前的写法用「现在减 90 分钟」的 HH:MM 建计划，零点后绕回前一天就会 pending。）
+    _code = (
+        "import json, server\n"
+        "from datetime import datetime, timezone\n"
+        "fl = datetime.now(server.tzinfo()).replace(hour=12, minute=0, second=0, microsecond=0)\n"
+        "fx = fl.astimezone(timezone.utc)\n"
+        "server.utc_now = lambda: fx\n"
+        "server.init_db()\n"
+        "p = server.save_plan('u-elder', {'user_id': 'u-elder', 'title': '补建静默测试', 'kind': 'medication', "
+        "'times': ['10:30'], 'weekdays': [0, 1, 2, 3, 4, 5, 6], 'rule': {'kind': 'daily'}, 'dose': '1 片'})\n"
+        "slot = fl.strftime('%Y-%m-%d') + ' 10:30'\n"
+        "with server.connect() as conn:\n"
+        "    server.ensure_occurrences('u-elder', fl.date(), fl.date(), conn)\n"
+        "stats = server.scheduler_tick(now=fx)\n"
+        "with server.connect() as conn:\n"
+        "    r = conn.execute('SELECT id, state FROM occurrences WHERE plan_id=? AND slot_local=?', (p['id'], slot)).fetchone()\n"
+        "    h = conn.execute('SELECT COUNT(*) c FROM alarms WHERE occurrence=?', (r['id'],)).fetchone()['c'] if r else -1\n"
+        "print(json.dumps({'state': r['state'] if r else None, 'alarms': h}, ensure_ascii=False))\n"
+    )
+    _db_clock = os.path.join(tempfile.gettempdir(), "caremate_clock_extra_%d.db" % os.getpid())
+    for _suf in ("", "-wal", "-shm"):
+        try:
+            os.remove(_db_clock + _suf)
+        except OSError:
+            pass
+    _env = dict(os.environ, CAREMATE_DB=_db_clock, CAREMATE_SKIP_ENV="1",
+                CAREMATE_TZ="Asia/Shanghai", PYTHONIOENCODING="utf-8")
+    _r = subprocess.run([sys.executable, "-c", _code], cwd=CLOUD, env=_env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=90)
+    try:
+        _res = json.loads((_r.stdout or "").strip().splitlines()[-1])
+    except Exception:
+        _res = {}
+    check("补建实例静默记 missed",
+          _r.returncode == 0 and _res.get("state") == "missed" and _res.get("alarms") == 0,
+          "固定时钟 12:00，10:30 档位（迟到 90 分钟）→ state=%s，告警 %s 条%s"
+          % (_res.get("state"), _res.get("alarms"),
+             ("；stderr：" + _r.stderr.strip()[-200:]) if _r.returncode else ""))
+    for _suf in ("", "-wal", "-shm"):
+        try:
+            os.remove(_db_clock + _suf)
+        except OSError:
+            pass
 
     conn = sqlite3.connect(db)
     marker = "WINDOW-REG-%d" % int(time.time())
