@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 作用：一条命令把 main 的服务端核心同步到两条迭代分支（web / qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送
+# 作用：一条命令把 main 的服务端核心同步到两条迭代分支（web / qt）：差异核对 → 覆盖 → 起服务验证 → 逐文件提交 → 推送；文件一致但有未推提交时补推
 """分支同步工具。
 
 背景：早期有六条归档分支（v1-web / v2-qt / v3-flash 及各自核心版），2026-12 已转成 tag（archive/*）
@@ -345,8 +345,21 @@ def main():
         changed = [line[3:].strip().strip('"')
                    for line in git("status", "--porcelain", cwd=worktree).stdout.splitlines()]
         if not changed:
-            print("  已是最新（无需同步）")
-            results.append((branch, "无变化", "已最新"))
+            # 文件一致不等于远端是最新的：上一次可能已提交、但推送失败。还有没推的提交就补推。
+            ahead_out = git("rev-list", "--count", "@{u}..HEAD", cwd=worktree).stdout.strip()
+            try:
+                n_ahead = int(ahead_out or "0")
+            except ValueError:
+                n_ahead = 0
+            if n_ahead > 0 and not args.dry_run:
+                print("  文件已同步，本地另有 %d 个提交未推送 → 补推" % n_ahead)
+                results.append((branch, "已同步", "文件一致，补推 %d 个提交" % n_ahead))
+            else:
+                if n_ahead > 0:
+                    print("  文件已同步，本地有 %d 个提交未推送（dry-run 不推）" % n_ahead)
+                else:
+                    print("  已是最新（无需同步）")
+                results.append((branch, "无变化", "已最新"))
             if not args.keep:
                 git("worktree", "remove", worktree, "--force")
             continue
