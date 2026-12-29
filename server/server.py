@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover
     ZoneInfo = None
 
-VERSION = "1.46.1"          # 2026-12-29 陪伴页：摘要里的「今天聊了 N 句」按当天对话条数改写显示
+VERSION = "1.46.2"          # 2026-12-29 陪伴页：顶部摘要改成「最近一次聊天是几号，当天聊了多少句」
 PATCHES = [
     "2026-11-25 record-at-accepts-iso",
     "2026-11-25 plan-delete-uses-paired-elder",
@@ -91,6 +91,7 @@ PATCHES = [
     "2026-12-29 dashboard-copy-cleanup",
     "2026-12-29 dashboard-select-skin",
     "2026-12-29 companion-summary-count-display",
+    "2026-12-29 companion-latest-day-summary",
 ]
 
 
